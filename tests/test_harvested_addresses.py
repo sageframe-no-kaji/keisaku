@@ -40,6 +40,8 @@ def _readme(root: Path, *lines: str) -> None:
         (f"https://demo.example/app?token={SECRET}", None),
         (f"https://demo.example/app?{SECRET}", None),
         (f"https://demo.example/app#access_token={SECRET}", None),
+        # An address the URL parser rejects is not derived.
+        ("https://[unclosed/app", None),
         # Ordinary public addresses still come through unchanged.
         ("https://demo.example/app", "https://demo.example/app"),
         ("https://demo.example/app#usage", "https://demo.example/app#usage"),

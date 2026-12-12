@@ -611,6 +611,17 @@ VOCABULARY_EDITS = [
 ]
 
 
+def test_set_vocabularies_fills_an_empty_level_and_keeps_its_comments(tmp_path: Path) -> None:
+    path = tmp_path / "keisaku.yaml"
+    before = "version: 1\ntypes: {}  # none yet\n# the next section\nthemes: {}\n"
+    path.write_text(before, encoding="utf-8")
+    me.set_vocabularies(path, types={"tool": "Tool"})
+    text = path.read_text(encoding="utf-8")
+    assert load_manifest(path).types == {"tool": "Tool"}
+    assert comments(text) == comments(before)
+    assert text.index("tool: Tool") < text.index("# the next section")
+
+
 @pytest.mark.parametrize(("before", "edit", "after"), VOCABULARY_EDITS)
 def test_set_vocabularies_keeps_comments_in_place_on_the_written_bytes(
     tmp_path: Path, before: str, edit: dict[str, Any], after: str
