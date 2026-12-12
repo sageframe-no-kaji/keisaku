@@ -47,14 +47,79 @@ from keisaku.statefile import state_edit, write_atomically
 # of long comment and path lines.
 _WIDTH = 4096
 
-# What `new_manifest` writes: the smallest valid manifest, with a word on
-# what may be added to it.
+# What `new_manifest` (and so `keisaku init`) writes: a valid manifest with
+# no projects and every optional level empty, each part explained by the
+# comment above it. Every editor here keeps these comments in place.
 FRESH_MANIFEST = f"""\
-# keisaku manifest: which projects keisaku reads.
-# Optional tag levels may be added beside `projects`: types, themes, doors,
-# families, and labels to rename them for display.
+# keisaku.yaml: the projects keisaku reads, and how to group them.
+#
+# This is the one file you keep by hand. keisaku derives everything else
+# from the projects themselves: the README, the git history, and the
+# state-summary block in each project's Kamae 6. keisaku keeps these
+# comments when it edits the file, so write down here why a project is in
+# the list or why a group is shaped the way it is.
+
 version: {MANIFEST_VERSION}
+
+# projects: the Ho projects keisaku reads, in the order you want them shown.
+# Add one with `keisaku add PATH`, or write an entry here by hand. A path
+# may start with ~ or be relative to this file's folder. An entry may also
+# carry these keys:
+#
+#   id: lantern              the project's id, when its folder name is not it
+#   contract_path: notes/state.md
+#                            where the state-summary block lives, when it is
+#                            not in the Kamae 6 under ho-process/
+#   read_only: true          keisaku never writes into this project's folder
+#   companion_of: lantern    this project is a site that sells, demos, or
+#   role: sales              explains lantern; the role is live, demo, sales,
+#                            or informational
 projects: []
+
+# Everything below is optional. Left empty, keisaku works as it is; fill in
+# only the levels you want.
+
+# labels: the word to show for a level, when you want your own. The key is
+# the level's name (door, family, lead, and so on).
+#
+#   door: Section
+#   family: Group
+labels: {{}}
+
+# types: what kind of thing a project is, as id: label. A project takes up
+# to three, for example with `keisaku set lantern types '["tool"]'`.
+#
+#   tool: Tool
+#   library: Library
+types: {{}}
+
+# themes: what a project is about. A project takes up to three, the same way.
+#
+#   memory:
+#     label: Memory
+#     description: Projects about keeping and recalling things.
+themes: {{}}
+
+# doors: the top-level sections a project sits in, ordered by number. A
+# project sits in one, for example with `keisaku set lantern door tools`.
+#
+#   - id: tools
+#     number: 1
+#     name: Tools
+#     intro: Things I use every day.
+doors: []
+
+# families: named sets of projects that belong together. A project is in
+# one family at most. The lead, when named, is one of the members; attached
+# projects hang on the lead.
+#
+#   - id: lantern-family
+#     name: Lantern
+#     closeness: close
+#     lead: lantern
+#     members: [lantern, lantern-cli]
+#     attached: [lantern-docs]
+families: []
 """
 
 
@@ -323,7 +388,7 @@ def _seq(doc: CommentedMap, key: str, after: str) -> CommentedSeq:
 
 
 def new_manifest(path: Path) -> KeisakuManifest:
-    """Write the smallest valid manifest at `path`, creating its folder.
+    """Write the commented starter manifest at `path`, creating its folder.
     Refuses when a file is already there: an existing manifest is someone's
     curation."""
     path.parent.mkdir(parents=True, exist_ok=True)

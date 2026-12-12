@@ -45,6 +45,15 @@ def _index_digest(path: Path) -> str | None:
     return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
 
 
+@pytest.fixture(autouse=True)
+def no_keisaku_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test reads the developer's own keisaku settings: every `KEISAKU_*`
+    variable (a manifest, a root map, a watch command) is removed for the
+    test's duration."""
+    for name in [name for name in os.environ if name.startswith("KEISAKU_")]:
+        monkeypatch.delenv(name)
+
+
 @pytest.fixture(scope="session", autouse=True)
 def callers_index_untouched() -> Iterator[None]:
     """When the suite runs under a git hook, the index git handed it must be

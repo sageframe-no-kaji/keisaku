@@ -83,6 +83,21 @@ def locate_manifest(
     return None
 
 
+def no_manifest_message(*, cwd: Path | None = None, home: Path | None = None) -> str:
+    """What to tell a person when `locate_manifest` found nothing: the four
+    places it looked, in order, and how to make a manifest."""
+    here = cwd or Path.cwd()
+    return (
+        "no manifest found. keisaku looked in four places, in this order:\n"
+        "  1. the --manifest option (not given)\n"
+        f"  2. the {MANIFEST_ENV} environment variable (not set)\n"
+        f"  3. {here / MANIFEST_FILENAME}\n"
+        f"  4. {(home or Path.home()) / USER_MANIFEST}\n"
+        "Run `keisaku init` to write a starter manifest in this folder, or "
+        "`keisaku init ~/.config/keisaku` to keep one that every folder finds."
+    )
+
+
 def projections_dir(manifest_path: Path) -> Path:
     """Where the projections are written: `aggregate/` beside the manifest."""
     return manifest_path.parent / PROJECTIONS_DIRNAME

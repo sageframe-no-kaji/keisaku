@@ -15,7 +15,7 @@ import pytest
 
 from conftest import write_state
 from keisaku import manifest_edit as me
-from keisaku.manifest import FamilyEntry, load_manifest
+from keisaku.manifest import FamilyEntry, KeisakuManifest, load_manifest, parse_manifest
 
 # Comments in every place ruamel parks them: file head, before a key, between
 # block items, end-of-line on scalars and on flow sequences, full lines between
@@ -110,7 +110,7 @@ def test_round_trip_is_identity(text: str) -> None:
 # ── a fresh manifest, and registering a project ──────────────────────────────
 
 
-def test_new_manifest_writes_the_smallest_valid_manifest(tmp_path: Path) -> None:
+def test_new_manifest_writes_the_commented_starter(tmp_path: Path) -> None:
     path = tmp_path / "nested" / "config" / "keisaku.yaml"
     manifest = me.new_manifest(path)
     assert manifest.projects == [] and manifest.version == 1
@@ -125,6 +125,46 @@ def test_new_manifest_refuses_to_overwrite(manifest: Path) -> None:
     assert manifest.read_text(encoding="utf-8") == FIXTURE
 
 
+_OPTIONAL_LEVELS = ("labels", "types", "themes", "doors", "families")
+
+
+def _comment_above(text: str, key: str) -> list[str]:
+    """The run of comment lines directly above the top-level `key:` line."""
+    lines = text.splitlines()
+    at = next(i for i, line in enumerate(lines) if line.startswith(f"{key}:"))
+    above: list[str] = []
+    for line in reversed(lines[:at]):
+        if not line.startswith("#"):
+            break
+        above.insert(0, line)
+    return above
+
+
+@pytest.mark.parametrize("key", ["projects", *_OPTIONAL_LEVELS])
+def test_the_starter_explains_each_block_above_it(key: str) -> None:
+    above = _comment_above(me.FRESH_MANIFEST, key)
+    assert above and above[0].startswith(f"# {key}: "), key
+
+
+def test_the_starters_examples_are_valid_when_uncommented(tmp_path: Path) -> None:
+    body = ["version: 1"]
+    for key in _OPTIONAL_LEVELS:
+        body.append(f"{key}:")
+        examples = [line for line in _comment_above(me.FRESH_MANIFEST, key) if line[:4] == "#   "]
+        assert examples, key
+        body.extend("  " + line[4:] for line in examples)
+    manifest = parse_manifest("\n".join(body) + "\n", tmp_path / "keisaku.yaml")
+    assert manifest.labels == {"door": "Section", "family": "Group"}
+    assert list(manifest.types) == ["tool", "library"] and list(manifest.themes) == ["memory"]
+    assert manifest.door_ids() == ["tools"]
+    assert manifest.families[0].role_of("lantern-docs") == "attached"
+
+
+def test_the_starter_loads_as_an_empty_manifest(tmp_path: Path) -> None:
+    manifest = parse_manifest(me.FRESH_MANIFEST, tmp_path / "keisaku.yaml")
+    assert manifest == KeisakuManifest()
+
+
 def test_add_project_to_a_fresh_manifest(tmp_path: Path) -> None:
     path = tmp_path / "keisaku.yaml"
     me.new_manifest(path)
@@ -133,10 +173,10 @@ def test_add_project_to_a_fresh_manifest(tmp_path: Path) -> None:
         path, "/abs/orchard", project_id="orchard", contract_path="docs/state.md", read_only=True
     )
     text = path.read_text(encoding="utf-8")
-    assert text.endswith(
+    assert (
         "projects:\n  - path: lantern\n  - path: /abs/orchard\n    id: orchard\n"
-        "    contract_path: docs/state.md\n    read_only: true\n"
-    )
+        "    contract_path: docs/state.md\n    read_only: true\n\n# Everything below"
+    ) in text
     assert comments(text) == comments(me.FRESH_MANIFEST)
     lantern, orchard = manifest.projects
     assert lantern.root() == tmp_path / "lantern"  # relative to the manifest's folder

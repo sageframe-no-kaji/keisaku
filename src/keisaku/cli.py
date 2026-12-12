@@ -1,0 +1,433 @@
+"""The keisaku command line: a thin typer layer over the engine.
+
+Every command that needs the manifest finds it through
+`manifest.locate_manifest`: the `--manifest` option, then `KEISAKU_MANIFEST`,
+then `./keisaku.yaml`, then `~/.config/keisaku/keisaku.yaml`. When none is
+found, the command says where it looked and suggests `keisaku init`.
+
+The commands are the engine's own functions with a sentence of output each:
+`refresh` writes state files, `status` reads, `aggregate` writes the three
+projections, and `set` writes one judgment through the editorial path, the
+same one the agent tool uses.
+"""
+
+import json
+import time
+from collections.abc import Sequence
+from datetime import date
+from pathlib import Path
+from typing import Annotated, Any, NoReturn
+
+import typer
+
+from keisaku.editorial import write_editorial
+from keisaku.emit import emit_projections
+from keisaku.ingest.closeout import is_blocked, load_state_block
+from keisaku.manifest import (
+    MANIFEST_ENV,
+    MANIFEST_FILENAME,
+    KeisakuManifest,
+    ProjectEntry,
+    load_manifest,
+    locate_manifest,
+    no_manifest_message,
+    projections_dir,
+)
+from keisaku.manifest_edit import ManifestEditError, add_project, new_manifest
+from keisaku.refresh import RefreshReport, refresh_all, resolve_repo_root, run_refresh
+from keisaku.status_projection import compose_status, family_names, status_row
+
+app = typer.Typer(no_args_is_help=True)
+
+_ManifestOption = Annotated[
+    Path | None,
+    typer.Option(
+        "--manifest",
+        metavar="FILE",
+        help=f"The manifest to use. Default: ${MANIFEST_ENV}, then ./{MANIFEST_FILENAME}, "
+        f"then ~/.config/keisaku/{MANIFEST_FILENAME}.",
+    ),
+]
+
+
+@app.callback()
+def main() -> None:
+    """警策 keisaku: where each of your Ho System projects stands, derived from the
+    documents the projects already keep.
+
+    Start with `keisaku init`, register each project with `keisaku add PATH`,
+    then run `keisaku refresh` and `keisaku status`.
+    """
+
+
+# ── Shared helpers ──────────────────────────────────────────────────────────
+
+
+def _fail(message: str) -> NoReturn:
+    typer.echo(f"keisaku: {message}", err=True)
+    raise typer.Exit(1)
+
+
+def _manifest_file(explicit: Path | None) -> Path:
+    """The manifest's path by the one lookup, or a helpful exit."""
+    located = locate_manifest(explicit)
+    if located is None:
+        _fail(no_manifest_message())
+    return located
+
+
+def _load(explicit: Path | None) -> tuple[Path, KeisakuManifest]:
+    """The manifest's path and its contents, or a helpful exit."""
+    path = _manifest_file(explicit)
+    try:
+        return path, load_manifest(path)
+    except ValueError as exc:
+        hint = "" if path.exists() else f"\nRun `keisaku init {path.parent}` to write one there."
+        _fail(f"{exc}{hint}")
+
+
+# ── init and add ────────────────────────────────────────────────────────────
+
+
+@app.command()
+def init(
+    directory: Annotated[
+        Path,
+        typer.Argument(
+            metavar="[DIR]",
+            help="The folder to write keisaku.yaml in. Default: the current folder.",
+        ),
+    ] = Path("."),
+) -> None:
+    """Write a starter keisaku.yaml. Its comments explain each part."""
+    path = directory.expanduser().absolute() / MANIFEST_FILENAME
+    try:
+        new_manifest(path)
+    except ManifestEditError as exc:
+        _fail(f"{exc}; keisaku never overwrites a manifest. Edit the one that is there.")
+    typer.echo(f"Wrote {path}.")
+    located = locate_manifest()
+    if located is not None and located.expanduser().resolve() == path.resolve():
+        typer.echo("Next, register a project: keisaku add PATH")
+        return
+    typer.echo(
+        f"keisaku finds it when you run commands in {path.parent}. From anywhere else, "
+        f"pass --manifest {path} or set {MANIFEST_ENV}={path}."
+    )
+    typer.echo(f"Next, register a project: keisaku add PATH --manifest {path}")
+
+
+def _as_written(folder: Path, manifest_dir: Path) -> str:
+    """How a project path goes into the manifest. A path given with `~` or
+    as an absolute path is written as given. A relative path was typed from
+    the current folder, so it is written to mean the same from the
+    manifest's folder: relative when the project sits under it, absolute
+    otherwise."""
+    if folder.is_absolute() or str(folder).startswith("~"):
+        return str(folder)
+    absolute = (Path.cwd() / folder).resolve()
+    base = manifest_dir.resolve()
+    if absolute.is_relative_to(base):
+        return str(absolute.relative_to(base))
+    return str(absolute)
+
+
+def _join(items: Sequence[str]) -> str:
+    if len(items) <= 2:
+        return " and ".join(items)
+    return ", ".join(items[:-1]) + f", and {items[-1]}"
+
+
+def survey(root: Path, contract_path: Path | None = None) -> str:
+    """One line on what keisaku can read in a project folder: a README, a
+    git repository, a state-summary block, and which of them are missing."""
+    found: list[str] = []
+    missing: list[str] = []
+    (found if (root / "README.md").is_file() else missing).append("a README.md")
+    has_git = (resolve_repo_root(root) / ".git").exists()
+    (found if has_git else missing).append("a git repository")
+    block = load_state_block(root, contract_path).block
+    if block is not None:
+        stage = f" (stage {block.stage.value})" if block.stage else ""
+        found.append(f"a state-summary block{stage}")
+    else:
+        missing.append("a state-summary block")
+    line = f"Found {_join(found)}." if found else "Found nothing keisaku reads."
+    if missing:
+        line += f" Missing {_join(missing)}"
+        if block is None:
+            where = contract_path or "ho-process/kamae-6-<name>-state-memory.md"
+            line += f"; keisaku looks for the block in {where}"
+        line += "."
+    return line
+
+
+@app.command()
+def add(
+    path: Annotated[Path, typer.Argument(help="The project's folder.")],
+    project_id: Annotated[
+        str | None,
+        typer.Option(
+            "--id", metavar="ID", help="The project's id. Default: its folder name in kebab-case."
+        ),
+    ] = None,
+    read_only: Annotated[
+        bool,
+        typer.Option(
+            "--read-only",
+            help="Never write into this folder: keisaku reads the project and keeps no "
+            "state file or judgments for it.",
+        ),
+    ] = False,
+    manifest_path: _ManifestOption = None,
+) -> None:
+    """Register a project in the manifest and say what keisaku can read in it."""
+    manifest_file = _manifest_file(manifest_path)
+    if not manifest_file.exists():
+        _fail(f"manifest not found: {manifest_file}")
+    folder = path.expanduser()
+    if not (folder if folder.is_absolute() else Path.cwd() / folder).is_dir():
+        _fail(f"{path} is not a folder")
+    written = _as_written(path, manifest_file.expanduser().absolute().parent)
+    try:
+        manifest = add_project(manifest_file, written, project_id=project_id, read_only=read_only)
+    except ManifestEditError as exc:
+        _fail(str(exc))
+    entry = manifest.projects[-1]
+    note = ", read-only" if read_only else ""
+    typer.echo(f"Added {entry.registered_id()} ({written}{note}) to {manifest_file}.")
+    typer.echo(survey(entry.root(), entry.contract_path))
+
+
+# ── refresh ─────────────────────────────────────────────────────────────────
+
+
+def _echo_report(report: RefreshReport, entries: Sequence[ProjectEntry], elapsed: float) -> None:
+    for written in report.written:
+        typer.echo(f"wrote {written}")
+    for failed, reason in report.failed:
+        typer.echo(f"! not refreshed, left as it was: {failed} ({reason})")
+    for root in report.no_git:
+        typer.echo(f"! skipped {root}: no git repository, so nothing to derive from")
+    for root in report.read_only:
+        typer.echo(f"read-only, not written: {root}")
+    missing = [
+        entry.root()
+        for entry in entries
+        if entry.root() not in report.read_only and not entry.root().is_dir()
+    ]
+    for root in missing:
+        typer.echo(f"! skipped {root}: no such folder")
+    skipped = len(report.failed) + len(report.no_git) + len(report.read_only) + len(missing)
+    unchanged = len(entries) - len(report.written) - skipped
+    typer.echo(
+        f"{len(report.written)} state file(s) written, {unchanged} unchanged, in {elapsed:.2f}s"
+    )
+
+
+def _refresh_one(target: Path, manifest_path: Path | None) -> None:
+    """Refresh the project at `target`: as its manifest entry when a manifest
+    registers it, else on its own, the way a project with no manifest is."""
+    root = resolve_repo_root(target)
+    located = locate_manifest(manifest_path)
+    if located is not None:
+        _, manifest = _load(manifest_path)
+        entry = next((e for e in manifest.projects if e.root().resolve() == root), None)
+        if entry is not None:
+            started = time.perf_counter()
+            report = refresh_all(manifest, [entry])
+            _echo_report(report, [entry], time.perf_counter() - started)
+            return
+        try:
+            manifest.require_writable_source(root)
+        except ValueError as exc:
+            _fail(str(exc))
+    for record in run_refresh(root):
+        stage = record.state.stage.value if record.state and record.state.stage else "unknown"
+        typer.echo(f"{record.id}: stage {stage}")
+    typer.echo(f"wrote {root / '.keisaku.json'}")
+
+
+@app.command()
+def refresh(
+    path: Annotated[
+        Path | None,
+        typer.Argument(
+            help="One project's folder. Default: every project in the manifest. A folder "
+            "no manifest registers is refreshed on its own."
+        ),
+    ] = None,
+    manifest_path: _ManifestOption = None,
+) -> None:
+    """Re-derive each project's .keisaku.json from its own files.
+
+    keisaku reads the README, the git history, and the description, keeps
+    the judgments already in the file, and writes it only when something
+    changed. Read-only projects are never written.
+    """
+    if path is not None:
+        _refresh_one(path, manifest_path)
+        return
+    _, manifest = _load(manifest_path)
+    started = time.perf_counter()
+    report = refresh_all(manifest)
+    _echo_report(report, manifest.projects, time.perf_counter() - started)
+
+
+# ── status ──────────────────────────────────────────────────────────────────
+
+
+def _clip(text: str | None, width: int) -> str:
+    if not text:
+        return "—"
+    return text if len(text) <= width else text[: width - 1] + "…"
+
+
+_HEADLINE_WIDTH = 56
+
+
+def _status_line(row: dict[str, Any], id_width: int) -> str:
+    return (
+        f"{row['id']:<{id_width}}  {row['stage'] or '—':<10}  "
+        f"{_clip(row['headline'], _HEADLINE_WIDTH):<{_HEADLINE_WIDTH}}  {row['as_of'] or '—'}"
+    )
+
+
+@app.command()
+def status(manifest_path: _ManifestOption = None) -> None:
+    """Show each project's stage and headline, read fresh. Writes nothing.
+
+    One row per project in manifest order. A holdup prints under its row,
+    marked !! when it is blocked. The drift report (sources that are
+    missing, stale, or malformed) follows the table.
+    """
+    _, manifest = _load(manifest_path)
+    started = time.perf_counter()
+    agg = compose_status(manifest)
+    elapsed = time.perf_counter() - started
+    today, names = date.today(), family_names(agg)
+    rows = [status_row(record, today, names) for record in agg.members]
+
+    id_width = max((len(row["id"]) for row in rows), default=7)
+    id_width = max(id_width, len("project"))
+    typer.echo(f"{'project':<{id_width}}  {'stage':<10}  {'headline':<{_HEADLINE_WIDTH}}  as of")
+    for row in rows:
+        typer.echo(_status_line(row, id_width))
+        holdup = row["holdup"]
+        if holdup:
+            marker = "!!" if is_blocked(holdup) else " ! holdup:"
+            typer.echo(f"  {marker} {holdup}")
+    for item in agg.drift.items():
+        typer.echo(f"! {item}")
+    typer.echo(
+        f"{len(rows)} project(s) · {len(agg.edges)} edge(s) · "
+        f"{len(agg.drift.items())} drift item(s) · read in {elapsed:.2f}s"
+    )
+
+
+# ── aggregate ───────────────────────────────────────────────────────────────
+
+
+@app.command("aggregate")
+def aggregate_command(
+    manifest_path: _ManifestOption = None,
+    out: Annotated[
+        Path | None,
+        typer.Option(
+            "--out",
+            metavar="DIR",
+            help="Where to write the projections. Default: aggregate/ beside the manifest.",
+        ),
+    ] = None,
+) -> None:
+    """Write the three projections: full.json, status.json, and public.json.
+
+    full.json and status.json are private: every project and its hot state.
+    public.json is the portfolio feed, holding only projects judged public
+    and only their public fields.
+    """
+    manifest_file, manifest = _load(manifest_path)
+    started = time.perf_counter()
+    try:
+        emitted = emit_projections(manifest, out or projections_dir(manifest_file))
+    except ValueError as exc:
+        _fail(str(exc))
+    elapsed = time.perf_counter() - started
+
+    for path in emitted.paths:
+        typer.echo(f"wrote {path}")
+    agg = emitted.full
+    inferred = sum(1 for edge in agg.edges if edge.inferred)
+    typer.echo(
+        f"{len(agg.records)} record(s) · {len(agg.edges)} edge(s) ({inferred} inferred) · "
+        f"{len(agg.drift.items())} drift item(s) · {len(emitted.status.members)} status row(s) · "
+        f"composed in {elapsed:.2f}s"
+    )
+
+
+# ── set ─────────────────────────────────────────────────────────────────────
+
+
+def parse_value(text: str) -> Any:
+    """A judgment's value as typed: JSON when it parses (7, true, null,
+    ["a", "b"], {"k": "v"}), otherwise the text itself."""
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return text
+
+
+@app.command("set")
+def set_command(
+    work_id: Annotated[
+        str, typer.Argument(metavar="ID", help="The project's id, as `keisaku status` shows it.")
+    ],
+    field: Annotated[
+        str,
+        typer.Argument(
+            help="The judgment to write: importance, hero, visibility, availability, usage, "
+            "types, themes, door, featured, relationships, extra, and so on."
+        ),
+    ],
+    value: Annotated[
+        str,
+        typer.Argument(
+            help="The value, read as JSON when it parses (7, true, '[\"tool\"]'), otherwise "
+            "as plain text. null or an empty list withdraws the judgment."
+        ),
+    ],
+    manifest_path: _ManifestOption = None,
+) -> None:
+    """Write one judgment into a project's state file. It survives every refresh.
+
+    Only judgment fields accept a value. Fields keisaku derives, such as
+    repo or last_updated, refuse it, because the next refresh would
+    overwrite it. The project must have been refreshed once, so that its
+    state file exists.
+    """
+    _, manifest = _load(manifest_path)
+    parsed = parse_value(value)
+    try:
+        write_editorial(manifest, work_id, field, parsed)
+    except ValueError as exc:
+        _fail(str(exc))
+    if parsed is None or parsed == [] or parsed == {}:
+        typer.echo(f"Withdrew {field} on {work_id}.")
+    else:
+        typer.echo(f"Set {field} on {work_id}: {json.dumps(parsed, ensure_ascii=False)}")
+
+
+# ── serve ───────────────────────────────────────────────────────────────────
+
+
+@app.command()
+def serve() -> None:
+    """Serve the local dashboard (not in this version yet)."""
+    _fail(
+        "the dashboard is not in this version of keisaku yet. It arrives with the 'server' "
+        "extra (uv sync --extra server). Until then, keisaku status reads the same picture."
+    )
+
+
+if __name__ == "__main__":  # pragma: no cover
+    app()

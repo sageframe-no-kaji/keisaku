@@ -11,6 +11,7 @@ file never does. What a refresh persists is cold facts and judgments. A
 `read_only` project is derived and never written.
 """
 
+from collections.abc import Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -214,11 +215,15 @@ def _keep_known_git_dates(
     return [first, *rest]
 
 
-def refresh_all(manifest: KeisakuManifest) -> RefreshReport:
+def refresh_all(
+    manifest: KeisakuManifest, entries: Sequence[ProjectEntry] | None = None
+) -> RefreshReport:
     """Re-derive every writable manifest project from its own files and write
     each one's `.keisaku.json`, only where the content changed
     (`generated_at` aside). A declared `id` is seated, so a project with no
-    state file yet gets its declared id.
+    state file yet gets its declared id. `entries`, when given, limits the
+    walk to those of the manifest's projects; the read-only checks still
+    consult the whole manifest.
 
     Guarded per entry: a read-only project, or one whose state file would
     land inside a read-only project's folder, is skipped and reported; a
@@ -229,7 +234,7 @@ def refresh_all(manifest: KeisakuManifest) -> RefreshReport:
     while the rest refresh.
     """
     report = RefreshReport()
-    for entry in manifest.projects:
+    for entry in manifest.projects if entries is None else entries:
         root = entry.root()
         if entry.read_only or manifest.read_only_source(state_file_path(root)) is not None:
             report.read_only.append(root)
