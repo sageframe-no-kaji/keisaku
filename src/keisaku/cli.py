@@ -98,8 +98,9 @@ def init(
     directory: Annotated[
         Path,
         typer.Argument(
-            metavar="[DIR]",
+            metavar="DIR",
             help="The folder to write keisaku.yaml in. Default: the current folder.",
+            show_default=False,
         ),
     ] = Path("."),
 ) -> None:
@@ -168,7 +169,7 @@ def survey(root: Path, contract_path: Path | None = None) -> str:
 
 @app.command()
 def add(
-    path: Annotated[Path, typer.Argument(help="The project's folder.")],
+    path: Annotated[Path, typer.Argument(metavar="PATH", help="The project's folder.")],
     project_id: Annotated[
         str | None,
         typer.Option(
@@ -257,8 +258,9 @@ def refresh(
     path: Annotated[
         Path | None,
         typer.Argument(
+            metavar="PATH",
             help="One project's folder. Default: every project in the manifest. A folder "
-            "no manifest registers is refreshed on its own."
+            "no manifest registers is refreshed on its own.",
         ),
     ] = None,
     manifest_path: _ManifestOption = None,
@@ -389,15 +391,17 @@ def set_command(
     field: Annotated[
         str,
         typer.Argument(
+            metavar="FIELD",
             help="The judgment to write: importance, hero, visibility, availability, usage, "
-            "types, themes, door, featured, relationships, extra, and so on."
+            "types, themes, door, featured, relationships, extra, and so on.",
         ),
     ],
     value: Annotated[
         str,
         typer.Argument(
+            metavar="VALUE",
             help="The value, read as JSON when it parses (7, true, '[\"tool\"]'), otherwise "
-            "as plain text. null or an empty list withdraws the judgment."
+            "as plain text. null or an empty list withdraws the judgment.",
         ),
     ],
     manifest_path: _ManifestOption = None,
@@ -426,7 +430,7 @@ def set_command(
 
 @app.command()
 def mcp(manifest_path: _ManifestOption = None) -> None:
-    """Serve the agent tools over stdio, for an MCP client such as Claude Code.
+    """Serve the agent tools to an MCP client over stdio.
 
     Six tools: overview, needs_me, work_state, graph, drift, and
     set_editorial. Every read is derived at call time; the manifest is
@@ -511,11 +515,11 @@ def watch(
         ),
     ] = False,
 ) -> None:
-    """Keep the projections current: regenerate them whenever a project's
-    state-summary block, a state file, or the manifest changes, then run one
-    command. Needs the 'watch' extra.
+    """Keep the projections current as projects change. Needs the 'watch' extra.
 
-    The command runs through /bin/sh with KEISAKU_STATUS_PATH,
+    Whenever a project's state-summary block, a state file, or the manifest
+    changes, keisaku writes the three projections again and then runs one
+    command you choose. The command runs through /bin/sh with KEISAKU_STATUS_PATH,
     KEISAKU_AGGREGATE_DIR, and KEISAKU_GENERATED_AT in its environment.
     SIGTERM or Ctrl-C stops the watch cleanly.
     """
