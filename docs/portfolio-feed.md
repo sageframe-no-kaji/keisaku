@@ -44,7 +44,7 @@ The feed is built by keeping, not by removing: only what the record schema class
 
 | Key | Type | When present | Meaning |
 |---|---|---|---|
-| `id` | string | always | The family's id. A work's `family` names it. |
+| `id` | string | always | The family's id, unique: a manifest that declares one family id twice does not load. A work's `family` names it. |
 | `name` | string | always | Its display name. |
 | `closeness` | string | when written | A free label for how tightly the family is bound. |
 | `lead` | string | when the lead is a work in the feed | The id of the family's lead. |

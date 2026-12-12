@@ -351,6 +351,14 @@ class KeisakuManifest(BaseModel):
 
     @model_validator(mode="after")
     def _one_family_per_project(self) -> "KeisakuManifest":
+        # A family's id names one declaration: the feed finds a family's
+        # name and closeness by id, so a second declaration of the id would
+        # publish its metadata on the strength of the first one's members.
+        ids: set[str] = set()
+        for family in self.families:
+            if family.id in ids:
+                raise ValueError(f"family {family.id}: id is declared twice")
+            ids.add(family.id)
         seen: dict[str, str] = {}
         for family in self.families:
             for member in family.all_members():

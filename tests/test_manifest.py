@@ -293,6 +293,14 @@ def test_attached_projects_need_a_lead(tmp_path: Path) -> None:
         _load(tmp_path, "families:\n  - {id: x, name: X, members: [a], attached: [b]}\n")
 
 
+def test_a_family_id_names_one_declaration(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="family x: id is declared twice"):
+        _load(
+            tmp_path,
+            "families:\n  - {id: x, name: X, members: [a]}\n  - {id: x, name: Y, members: [b]}\n",
+        )
+
+
 def test_a_project_belongs_to_at_most_one_family(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="two families"):
         _load(
