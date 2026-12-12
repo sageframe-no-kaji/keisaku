@@ -280,17 +280,18 @@ def _require_faithful(text: str) -> None:
     )
 
 
-def _containers(node: Any, counts: dict[int, int], within: frozenset[int]) -> None:
+def _containers(node: Any, counts: dict[int, int]) -> None:
     """Count every mapping and list reachable from `node`, once per place
-    it appears: a node an alias repeats is counted at each place."""
+    it appears: a node an alias repeats is counted at each place. Its
+    contents are walked once, at its first place."""
     if not isinstance(node, CommentedMap | CommentedSeq):
         return
     counts[id(node)] = counts.get(id(node), 0) + 1
-    if id(node) in within:
-        return  # an alias inside its own anchor: counted, not walked again
+    if counts[id(node)] > 1:
+        return
     children = node.values() if isinstance(node, CommentedMap) else node
     for child in children:
-        _containers(child, counts, within | {id(node)})
+        _containers(child, counts)
 
 
 def _nodes(node: Any) -> list[CommentedMap | CommentedSeq]:
@@ -317,7 +318,7 @@ def _require_unshared(doc: CommentedMap, sections: Collection[str]) -> None:
     would move the anchor's comments; either changes what the person wrote
     somewhere the edit does not name."""
     counts: dict[int, int] = {}
-    _containers(doc, counts, frozenset())
+    _containers(doc, counts)
     for section in sections:
         if section not in doc:
             continue
