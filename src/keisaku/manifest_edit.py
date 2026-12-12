@@ -79,8 +79,10 @@ projects: []
 # Everything below is optional. Left empty, keisaku works as it is; fill in
 # only the levels you want.
 
-# labels: the word to show for a level, when you want your own. The key is
-# the level's name (door, family, lead, and so on).
+# labels: the word to show for a level, when you want your own. The keys
+# are type, theme, door, family, lead, attached, and companion; any other
+# key is refused. The dashboard uses these words for its headings and
+# controls, and public.json carries them for a site that reads the feed.
 #
 #   door: Section
 #   family: Group

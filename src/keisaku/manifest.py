@@ -53,6 +53,26 @@ KEBAB = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 # A companion's target names a family with this prefix.
 FAMILY_TARGET = "family:"
 
+# The words `labels:` may replace, keyed by the job they name, with the word
+# shown when the manifest gives none. These keys are fixed: the dashboard
+# reads exactly these, and the feed carries the block for a reader site.
+LABEL_DEFAULTS: dict[str, str] = {
+    "type": "Type",
+    "theme": "Theme",
+    "door": "Door",
+    "family": "Family",
+    "lead": "Lead",
+    "attached": "Attached",
+    "companion": "Companion",
+}
+LABEL_KEYS = tuple(LABEL_DEFAULTS)
+
+
+def label_words(labels: dict[str, str]) -> dict[str, str]:
+    """Every label key with the word to show: the manifest's word where it
+    gives one, the default otherwise."""
+    return {key: labels.get(key, default).strip() for key, default in LABEL_DEFAULTS.items()}
+
 
 # ── Locating the manifest and resolving its paths ───────────────────────────
 
@@ -319,8 +339,8 @@ class KeisakuManifest(BaseModel):
     """The manifest: the projects, and the optional tag levels.
 
     `types` maps an id to its label; `themes` maps an id to a label and a
-    description; `doors` and `families` are ordered lists; `labels` maps a
-    level's key (`door`, `family`, `lead`, ...) to the word to show for it.
+    description; `doors` and `families` are ordered lists; `labels` maps one
+    of `LABEL_KEYS` to the word to show for it.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -345,6 +365,11 @@ class KeisakuManifest(BaseModel):
                 if not label.strip():
                     raise ValueError(f"{axis} {key}: label must not be blank")
         for key, word in self.labels.items():
+            if key not in LABEL_DEFAULTS:
+                raise ValueError(
+                    f"labels: {key!r} is not a label keisaku shows; the keys are "
+                    f"{', '.join(LABEL_KEYS)}"
+                )
             if not word.strip():
                 raise ValueError(f"label for {key!r} must not be blank")
         return self

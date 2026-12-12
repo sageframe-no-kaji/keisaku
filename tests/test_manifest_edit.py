@@ -16,7 +16,13 @@ import pytest
 
 from conftest import write_state
 from keisaku import manifest_edit as me
-from keisaku.manifest import FamilyEntry, KeisakuManifest, load_manifest, parse_manifest
+from keisaku.manifest import (
+    LABEL_KEYS,
+    FamilyEntry,
+    KeisakuManifest,
+    load_manifest,
+    parse_manifest,
+)
 
 # Comments in every place ruamel parks them: file head, before a key, between
 # block items, end-of-line on scalars and on flow sequences, full lines between
@@ -145,6 +151,14 @@ def _comment_above(text: str, key: str) -> list[str]:
 def test_the_starter_explains_each_block_above_it(key: str) -> None:
     above = _comment_above(me.FRESH_MANIFEST, key)
     assert above and above[0].startswith(f"# {key}: "), key
+
+
+def test_the_starter_names_every_label_key() -> None:
+    comment = " ".join(_comment_above(me.FRESH_MANIFEST, "labels"))
+    named = re.search(r"keys\s+#\s+are (.+?); any other", comment)
+    assert named is not None
+    words = re.findall(r"[a-z]+", named[1].replace(" and ", " "))
+    assert tuple(words) == LABEL_KEYS
 
 
 def test_the_starters_examples_are_valid_when_uncommented(tmp_path: Path) -> None:

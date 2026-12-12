@@ -37,7 +37,7 @@ What is never carried:
 |---|---|---|---|
 | `keisaku` | integer | yes | The spec number of this contract. `1`. |
 | `generated_at` | string | yes | When the feed was composed: local time, ISO 8601 to the second, no offset. |
-| `labels` | object | yes | The words the operator uses for the tag levels, keyed by level: `{"door": "Section", "family": "Range", "lead": "Keeper"}`. Empty when none are declared. A reader may use them as headings. The keys are the operator's; a reader uses the ones it knows and ignores the rest. |
+| `labels` | object | yes | The words the operator uses for the tag levels, keyed by level: `{"door": "Section", "family": "Range", "lead": "Keeper"}`. Empty when none are declared. A reader may use them as headings. The keys are a fixed set: `type`, `theme`, `door`, `family`, `lead`, `attached`, `companion`; only those the operator renamed are present, and a reader supplies its own word for the rest. |
 | `types` | object | yes | The type vocabulary: id to label. Every declared type, used or not. Empty when none are declared. |
 | `themes` | object | yes | The theme vocabulary: id to `{label, description}`. `description` is absent when not written. Every declared theme. |
 | `doors` | array | yes | The doors at least one work in the feed sits behind, in the manifest's order: `{id, number, name, intro}`. `intro` is absent when not written. `number` orders them. |

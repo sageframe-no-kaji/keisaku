@@ -6,12 +6,14 @@ from pathlib import Path
 import pytest
 
 from keisaku.manifest import (
+    LABEL_KEYS,
     MANIFEST_ENV,
     ROOT_MAP_ENV,
     FamilyEntry,
     KeisakuManifest,
     ProjectEntry,
     check_tag_ids,
+    label_words,
     load_manifest,
     locate_manifest,
     parse_manifest,
@@ -404,11 +406,31 @@ def test_doors_load_in_order(tmp_path: Path) -> None:
         ("themes:\n  Light: {label: L}\n", "theme 'Light': id must be kebab-case"),
         ("themes:\n  light: {label: ''}\n", "theme light: label must not be blank"),
         ("labels:\n  door: ' '\n", "label for 'door' must not be blank"),
+        (
+            "labels:\n  section: Section\n",
+            "labels: 'section' is not a label keisaku shows; the keys are type, theme, door, "
+            "family, lead, attached, companion",
+        ),
     ],
 )
 def test_vocabularies_are_validated_at_load(tmp_path: Path, body: str, message: str) -> None:
     with pytest.raises(ValueError, match=re.escape(message)):
         _load(tmp_path, body)
+
+
+def test_every_label_key_is_accepted_and_the_words_fall_back_to_defaults(tmp_path: Path) -> None:
+    body = "labels:\n" + "".join(f"  {key}: Word {key}\n" for key in LABEL_KEYS)
+    manifest = _load(tmp_path, body)
+    assert label_words(manifest.labels) == {key: f"Word {key}" for key in LABEL_KEYS}
+    assert label_words({"family": " Range "}) == {
+        "type": "Type",
+        "theme": "Theme",
+        "door": "Door",
+        "family": "Range",
+        "lead": "Lead",
+        "attached": "Attached",
+        "companion": "Companion",
+    }
 
 
 def test_check_tag_ids_enforces_shape_count_and_vocabulary() -> None:
