@@ -576,13 +576,41 @@ def watch(
 # ── serve ───────────────────────────────────────────────────────────────────
 
 
+# Where the dashboard listens unless told otherwise: this computer only.
+SERVE_HOST = "127.0.0.1"
+SERVE_PORT = 8730
+
+
 @app.command()
-def serve() -> None:
-    """Serve the local dashboard (not in this version yet)."""
-    _fail(
-        "the dashboard is not in this version of keisaku yet. It arrives with the 'server' "
-        "extra (uv sync --extra server). Until then, keisaku status reads the same picture."
-    )
+def serve(
+    manifest_path: _ManifestOption = None,
+    host: Annotated[
+        str,
+        typer.Option(
+            "--host",
+            metavar="HOST",
+            help="The address to listen on. The default answers only on this computer. "
+            "Another address shows every project's private state to whoever can reach it.",
+        ),
+    ] = SERVE_HOST,
+    port: Annotated[int, typer.Option("--port", metavar="PORT", help="The port.")] = SERVE_PORT,
+) -> None:
+    """Serve the local dashboard: Projects in View and Edit, the desk, the families
+    editor, and each project's Ho chain. Needs the 'server' extra."""
+    manifest_file = _manifest_file(manifest_path)
+    try:
+        import uvicorn
+
+        from keisaku.web import create_app
+    except ImportError:  # pragma: no cover - only without the server extra installed
+        _fail("the dashboard needs the 'server' extra: uv sync --extra server")
+    try:
+        dashboard = create_app(manifest_file, bind_host=host)
+    except ValueError as exc:
+        _fail(str(exc).splitlines()[0])
+    shown = f"[{host}]" if ":" in host else host
+    typer.echo(f"keisaku: the dashboard is at http://{shown}:{port}/ (Ctrl-C stops it)")
+    uvicorn.run(dashboard, host=host, port=port, log_level="warning")
 
 
 if __name__ == "__main__":  # pragma: no cover

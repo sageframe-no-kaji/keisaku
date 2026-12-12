@@ -1,0 +1,34 @@
+{# One desk row. The table renders it per project; POST /desk/{id}/edit
+   returns it alone, read again, with `saved` (the note) or `error` (the
+   refusal, status 422). The row is its own target: every control swaps it. #}
+{% from "_visibility.html" import visibility_select, prominent_tick with context %}
+{% set post = 'hx-post="/desk/' ~ r.id ~ '/edit" hx-trigger="change"' %}
+{% set endpoint = '/desk/' ~ r.id ~ '/edit' %}
+{% set width = 4 + (2 if door_options else 0) %}
+<tr id="desk-{{ r.id }}" class="{{ 'private' if r.visibility != 'public' else '' }}" data-q="{{ r.search }}" hx-target="this" hx-swap="outerHTML">
+  <td class="nm"><a href="/work/{{ r.id }}" class="link" title="{{ r.id }}">{{ r.name }}</a>{% if r.family %}<span class="fam">{{ r.family }}</span>{% endif %}</td>
+  {% if levels.types %}<td class="col-mono">{{ r.type_label or '—' }}</td>{% endif %}
+  <td class="col-mono">{{ r.stage }}</td>
+  {% if r.awaiting_state %}<td colspan="{{ width }}">{% include "_awaiting_state.html" %}</td>{% elif r.ambiguous %}<td colspan="{{ width }}">More than one project carries this id; give one of them another id first.</td>{% elif r.edit_home == "read-only" %}<td colspan="{{ width }}">Read-only project</td>{% else %}
+  <td>{{ visibility_select(r.visibility, 'value', r.name, endpoint, r.companion_of) }}{% if not r.companion_of %} {{ prominent_tick(r.visibility, r.prominent, 'value', r.name, endpoint) }}{% endif %}</td>
+  <td><input class="inp" type="number" min="1" max="10" name="value" value="{{ r.importance if r.importance is not none else '' }}" {{ post|safe }} hx-vals='{"field":"importance"}' aria-label="{{ r.name }} importance"></td>
+  {% if door_options %}
+  <td><select class="inp sel-door" name="value" {% if r.companion_of and not r.companion_of.startswith('family:') %}disabled title="{{ levels.word('door') }} from {{ r.companion_of }}"{% else %}{{ post|safe }} hx-vals='{"field":"door"}'{% endif %} aria-label="{{ r.name }} {{ levels.lower('door') }}">
+      <option value="" {{ 'selected' if not r.door }}>none</option>
+      {% for id, label in door_options %}<option value="{{ id }}" {{ 'selected' if r.door == id }}>{{ label }}</option>{% endfor %}
+      {% if r.door and r.door_rank is none %}<option value="{{ r.door }}" selected>{{ r.door }} (not declared)</option>{% endif %}
+    </select></td>
+  <td><input type="checkbox" name="value" value="true"{% if r.featured %} checked{% endif %} {{ post|safe }} hx-vals='{"field":"featured"}' aria-label="{{ r.name }} introduces its {{ levels.lower('door') }}"></td>
+  {% endif %}
+  <td><select class="inp sel-avail" name="value" {{ post|safe }} hx-vals='{"field":"availability"}' aria-label="{{ r.name }} availability">
+      <option value="">—</option>
+      {% for opt in availability_options %}<option value="{{ opt }}" {{ 'selected' if r.availability == opt }}>{{ opt }}</option>{% endfor %}
+    </select></td>
+  <td><select class="inp sel-prod" name="value" {{ post|safe }} hx-vals='{"field":"in_production"}' aria-label="{{ r.name }} in production">
+      <option value="true" {{ 'selected' if r.in_production == true }}>in production</option>
+      <option value="false" {{ 'selected' if r.in_production == false }}>not in production</option>
+      <option value="" {{ 'selected' if r.in_production is none }}>automatic</option>
+    </select></td>
+  {% endif %}
+  <td class="st">{% if error %}<span class="rowerr" role="alert">{{ error }}</span>{% elif saved %}<span class="flash" role="status">saved ✓</span>{% endif %}</td>
+</tr>

@@ -1,0 +1,84 @@
+{# The families fragment. GET /families includes it; every POST returns it
+   alone, with `saved` (the note) or `error` (the refusal, status 422). The
+   container in families.html carries hx-target and hx-swap for every
+   control. #}
+{% set family = levels.lower('family') %}
+{% set lead = levels.lower('lead') %}
+{% if saved %}<div class="toast" role="status">saved ✓ {{ saved }}</div>{% endif %}
+{% if error %}<div class="refusal" role="alert"><b>Not saved.</b> {{ error }}</div>{% endif %}
+<p class="countline"><b>{{ cards|length }}</b> {{ levels.words('family')|lower }} · <b>{{ unfamilied|length }}</b> projects in no {{ family }} · {{ projects_count }} projects</p>
+
+<div class="fam-grid">
+{% for c in cards %}
+{% set f = c.family %}
+<section class="panel fam-card" id="family-{{ f.id }}">
+  <div class="fam-head">
+    <span class="fam-id">{{ f.id }}</span>
+    {% if c.empty %}<button class="btn-quiet danger" hx-post="/families/{{ f.id }}/delete" hx-confirm="Delete the {{ family }} {{ f.id }}?">delete {{ family }}</button>{% endif %}
+  </div>
+  <div class="fam-fields">
+    <label class="field"><span class="k">Name</span>
+      <input class="inp" type="text" name="name" value="{{ f.name }}" hx-post="/families/{{ f.id }}/name" hx-trigger="change"></label>
+    <label class="field"><span class="k">Closeness</span>
+      <input class="inp" type="text" name="closeness" value="{{ f.closeness or '' }}" placeholder="a free label" hx-post="/families/{{ f.id }}/closeness" hx-trigger="change"></label>
+    <label class="field"><span class="k">{{ levels.word('lead') }}</span>
+      <select class="inp" name="lead" hx-post="/families/{{ f.id }}/lead" hx-trigger="change">
+        <option value="" {{ 'selected' if f.lead is none }}>none (peers)</option>
+        {% for m in c.members %}<option value="{{ m.id }}" {{ 'selected' if f.lead == m.id }}>{{ m.name or m.id }}</option>{% endfor %}
+      </select></label>
+  </div>
+
+  <div class="roster-h">Members ({{ c.members|length }})</div>
+  {% if c.members %}
+  <ul class="chips">
+    {% for m in c.members %}
+    <li class="mchip{{ ' is-lead' if f.lead == m.id }}{{ ' unknown' if not m.name }}">
+      {% if m.name %}<a href="/work/{{ m.id }}" title="{{ m.id }}">{{ m.name }}</a>{% else %}<span>{{ m.id }}</span> <span class="role warn">not a registered project</span>{% endif %}
+      {% if f.lead == m.id %}<span class="role">{{ lead }}</span>{% endif %}
+      <button class="x" hx-post="/families/{{ f.id }}/remove" hx-vals='{{ {"work_id": m.id}|tojson }}' title="take {{ m.id }} out of {{ f.id }}" aria-label="Take {{ m.id }} out of {{ f.id }}">×</button>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="none-yet">No members yet.</p>{% endif %}
+
+  {% if c.attached %}
+  <div class="roster-h">{{ levels.word('attached') }} ({{ c.attached|length }}): set by hand in the manifest</div>
+  <ul class="chips">
+    {% for m in c.attached %}
+    <li class="mchip{{ ' unknown' if not m.name }}">
+      {% if m.name %}<a href="/work/{{ m.id }}" title="{{ m.id }}">{{ m.name }}</a>{% else %}<span>{{ m.id }}</span> <span class="role warn">not a registered project</span>{% endif %}
+      <span class="role">{{ levels.lower('attached') }}</span>
+      <button class="x" hx-post="/families/{{ f.id }}/remove" hx-vals='{{ {"work_id": m.id}|tojson }}' title="take {{ m.id }} out of {{ f.id }}" aria-label="Take {{ m.id }} out of {{ f.id }}">×</button>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+
+  <form class="addrow" hx-post="/families/{{ f.id }}/members">
+    <select class="inp" name="work_id" aria-label="Add a project to {{ f.name }}">
+      <option value="">add a project…</option>
+      {% if c.free %}<optgroup label="in no {{ family }}">{% for m in c.free %}<option value="{{ m.id }}">{{ m.name }}</option>{% endfor %}</optgroup>{% endif %}
+      {% for label, projects in c.moves %}<optgroup label="move from {{ label }}">{% for m in projects %}<option value="{{ m.id }}">{{ m.name }}</option>{% endfor %}</optgroup>{% endfor %}
+    </select>
+    <button class="btn" type="submit">Add</button>
+  </form>
+</section>
+{% endfor %}
+</div>
+
+<section class="panel new-fam">
+  <h2 class="section-h">New {{ family }}</h2>
+  <form hx-post="/families">
+    <label class="field"><span class="k">Id (lowercase, hyphens)</span><input class="inp" type="text" name="id" placeholder="lantern-family" autocomplete="off"></label>
+    <label class="field"><span class="k">Name</span><input class="inp" type="text" name="name" placeholder="Lantern" autocomplete="off"></label>
+    <label class="field"><span class="k">Closeness</span><input class="inp" type="text" name="closeness" placeholder="optional" autocomplete="off"></label>
+    <button class="btn" type="submit">Create</button>
+  </form>
+</section>
+
+<section class="block">
+  <h2 class="section-h">In no {{ family }} ({{ unfamilied|length }})</h2>
+  <ul class="chips">
+    {% for m in unfamilied %}<li class="mchip plain"><a href="/work/{{ m.id }}" title="{{ m.id }}">{{ m.name }}</a></li>{% endfor %}
+  </ul>
+</section>

@@ -573,12 +573,3 @@ def test_mcp_without_a_manifest_fails_before_serving(
     monkeypatch.setattr(mcp_server.server, "run", lambda: pytest.fail("must not serve"))
     result = runner.invoke(app, ["mcp"])
     assert result.exit_code == 1 and "keisaku init" in result.stderr
-
-
-# ── serve ────────────────────────────────────────────────────────────────────
-
-
-def test_serve_says_the_dashboard_comes_with_the_server_extra() -> None:
-    result = runner.invoke(app, ["serve"])
-    assert result.exit_code == 1
-    assert "'server' extra" in result.stderr

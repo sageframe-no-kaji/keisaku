@@ -9,8 +9,12 @@ repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v5.0.0
     hooks:
+      # The vendored htmx file is kept byte for byte as published (its
+      # SHA-256 is recorded and tested), so the fixers leave it alone.
       - id: trailing-whitespace
+        exclude: ^src/keisaku/web/static/htmx-2\.0\.4\.min\.js$
       - id: end-of-file-fixer
+        exclude: ^src/keisaku/web/static/htmx-2\.0\.4\.min\.js$
       - id: check-yaml
       - id: check-toml
       - id: check-added-large-files

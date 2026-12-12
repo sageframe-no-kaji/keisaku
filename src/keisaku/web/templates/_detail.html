@@ -1,0 +1,123 @@
+{# One project's detail. work.html includes it for the full page; POST
+   /work/{id}/edit returns it alone, read again, with `saved` (the note) or
+   `error` (the refusal, status 422). A summary of what keisaku derived sits
+   above; the judgments sit below. Each edit posts, writes, composes again
+   and swaps, so a default such as in_production follows the change. #}
+{% from "_visibility.html" import visibility_select, prominent_tick with context %}
+{% if error %}<p class="rowerr" role="alert">{{ error }}</p>{% endif %}
+{% if saved %}<div class="toast" role="status">saved ✓</div>{% endif %}
+{% set edit_url = '/work/' ~ work.id ~ '/edit' %}
+{% set post = 'hx-post="' ~ edit_url ~ '" hx-trigger="change" hx-target="#work-detail" hx-swap="innerHTML"' %}
+{% set blocked = work.blocked is true %}
+
+<div style="display:flex;align-items:baseline;gap:.7rem;flex-wrap:wrap;margin-bottom:.5rem;">
+  <h1 class="work-title">{{ work.name }}</h1>
+  {% if work.in_production == true %}<span class="pill pill-live">in production</span>
+  {% elif work.in_production == false %}<span class="pill pill-no">not in production</span>{% endif %}
+</div>
+{% if work.short_description %}<p class="prose" style="max-width:62ch;margin:0 0 1.3rem;">{{ work.short_description }}</p>{% endif %}
+
+{# ── what keisaku derived ─────────────────────────────────────────── #}
+<div class="panel" style="margin-bottom:1rem;">
+  {% if levels.types or levels.themes or levels.doors %}{% with saved=false, error=none %}{% include "_classification.html" %}{% endwith %}{% endif %}
+  <div class="grid">
+    <div class="field"><span class="k">Stage</span><span class="ro">{{ work.state.stage.value if work.state and work.state.stage else '—' }}</span></div>
+    <div class="field"><span class="k">Availability</span><span class="ro">{{ work.availability.value if work.availability else '—' }}</span></div>
+    <div class="field"><span class="k">Usage</span><span class="ro">{{ work.usage.value if work.usage else '—' }}</span></div>
+    <div class="field"><span class="k">In production</span><span class="ro">{{ 'yes' if work.in_production == true else ('no' if work.in_production == false else '—') }}</span></div>
+    {% if levels.families or work.family %}
+    <div class="field"><span class="k">{{ levels.word('family') }}</span><span class="ro">{{ work.family or '—' }}{% if work.family_role %} ({{ levels.lower(work.family_role) if work.family_role != 'member' else 'member' }}){% endif %}</span></div>
+    {% endif %}
+    {% if work.companion_of %}
+    <div class="field"><span class="k">{{ levels.word('companion') }} of</span><span class="ro">{{ work.companion_of }} ({{ work.companion_role }})</span></div>
+    {% endif %}
+  </div>
+  {% if work.state and (work.state.next or work.state.holdup) %}
+  <div style="margin-top:1rem;border-top:1px solid var(--border);padding-top:.9rem;">
+    {% if work.state.holdup %}<p class="prose {{ 'blocked' if blocked else 'holdup' }}" style="margin:0 0 .4rem;"><b>{{ 'blocked' if blocked else 'holdup' }}:</b> {{ work.state.holdup }}</p>{% endif %}
+    {% if work.state.next %}<div style="color:var(--faint);text-transform:uppercase;font-size:.68rem;letter-spacing:.06em;">next</div><div class="nextbox">{{ work.state.next }}</div>{% endif %}
+    {% if work.state.as_of %}<div style="margin-top:.5rem;font-size:.68rem;color:var(--faint);font-family:var(--mono);">as of {{ work.state.as_of }}</div>{% endif %}
+  </div>
+  {% endif %}
+</div>
+
+{% if not can_edit %}<p class="prose">{% include "_awaiting_state.html" %}</p>
+{% elif edit_home == "read-only" %}<p class="prose">Read-only project: keisaku never writes into its folder, so it carries no judgments.</p>
+{% else %}
+{# ── the judgments ────────────────────────────────────────────────── #}
+<div class="panel">
+  <h2 class="section-h" style="margin-bottom:.9rem;">Judgments</h2>
+  <div class="grid">
+    <label class="field"><span class="k">Visibility</span>
+      {{ visibility_select(work.visibility or 'private', 'value', work.name, edit_url, work.companion_of, '#work-detail') }}</label>
+    {% if not work.companion_of and work.visibility == 'public' %}
+    <div class="field"><span class="k">In the feed</span>{{ prominent_tick(work.visibility, work.prominent, 'value', work.name, edit_url, '#work-detail') }}</div>
+    {% endif %}
+    {% if levels.doors %}
+    <label class="field"><span class="k">{{ levels.word('door') }}</span>
+      <select class="inp" name="value" {% if c.parent %}disabled title="{{ levels.word('door') }} from {{ c.parent }}"{% else %}{{ post|safe }} hx-vals='{"field":"door"}'{% endif %}>
+        <option value=""{{ ' selected' if not work.door else '' }}>none</option>
+        {% for id, label in door_options %}<option value="{{ id }}"{{ ' selected' if work.door == id else '' }}>{{ label }}</option>{% endfor %}
+      </select></label>
+    <label class="field"><span class="k">Introduces its {{ levels.lower('door') }}</span>
+      <input type="checkbox" name="value" value="true"{% if work.featured %} checked{% endif %} {{ post|safe }} hx-vals='{"field":"featured"}'></label>
+    {% endif %}
+    <div class="field"><label class="k" for="f-avail">Availability</label>
+      <select id="f-avail" class="inp" name="value" {{ post|safe }} hx-vals='{"field":"availability"}'>
+        <option value="">—</option>
+        {% for opt in availability_options %}<option value="{{ opt }}" {{ 'selected' if work.availability and work.availability.value == opt }}>{{ opt }}</option>{% endfor %}
+      </select></div>
+
+    <div class="field"><label class="k" for="f-usage">Usage <span style="color:var(--faint)">(private)</span></label>
+      <select id="f-usage" class="inp" name="value" {{ post|safe }} hx-vals='{"field":"usage"}'>
+        <option value="">—</option>
+        {% for opt in usage_options %}<option value="{{ opt }}" {{ 'selected' if work.usage and work.usage.value == opt }}>{{ opt }}</option>{% endfor %}
+      </select></div>
+
+    <div class="field"><label class="k" for="f-inprod">In production</label>
+      <select id="f-inprod" class="inp" name="value" {{ post|safe }} hx-vals='{"field":"in_production"}'>
+        <option value="true" {{ 'selected' if work.in_production == true }}>in production</option>
+        <option value="false" {{ 'selected' if work.in_production == false }}>not in production</option>
+        <option value="">automatic (from usage and stage)</option>
+      </select></div>
+
+    <div class="field"><label class="k" for="f-imp">Importance</label>
+      <input id="f-imp" class="inp" type="number" min="1" max="10" name="value"
+        value="{{ work.importance if work.importance is not none else '' }}" {{ post|safe }} hx-vals='{"field":"importance"}'></div>
+  </div>
+  <div style="margin-top:1rem;display:flex;flex-direction:column;gap:.7rem;">
+    <label class="field"><span class="k">Hero</span>
+      <input class="inp" type="text" name="value" value="{{ work.hero or '' }}" placeholder="a one-line tagline" {{ post|safe }} hx-vals='{"field":"hero"}'></label>
+  </div>
+</div>
+{% endif %}
+
+{% if work.links %}
+<section class="block">
+  <h2 class="section-h">Links</h2>
+  <ul class="plain" style="display:flex;flex-direction:column;gap:.3rem;">
+    {% for d in work.links %}
+    <li style="font-size:.86rem;">{% if d.url %}<a href="{{ d.url }}" class="link" style="color:var(--accent);border:0;" rel="noopener noreferrer">{{ d.label }}</a>{% else %}<span>{{ d.label }}</span>{% endif %}{% if d.role %} <span style="font-size:.7rem;color:var(--faint);">{{ d.role }}</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if edges %}
+<section class="block">
+  <h2 class="section-h">Relationships</h2>
+  <ul class="plain mono-list">
+    {% for e in edges %}
+    <li>{{ e.source }} <span style="color:var(--faint);">{{ e.type }}</span>
+      <a href="/work/{{ e.target if e.source == work.id else e.source }}" class="link" style="font-weight:400;">{{ e.target if e.source == work.id else e.source }}</a>{% if e.inferred %} <span style="color:var(--faint);">(inferred)</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if drift %}
+<section class="block">
+  <h2 class="section-h" style="color:var(--amber);">Drift that names this project</h2>
+  <ul class="plain mono-list drift warn">{% for d in drift %}<li>{{ d }}</li>{% endfor %}</ul>
+</section>
+{% endif %}

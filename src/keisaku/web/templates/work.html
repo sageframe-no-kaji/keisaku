@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ work.name }} — keisaku{% endblock %}
+{% block head %}{% include "_swap_422.html" %}{% endblock %}
+{% block content %}
+<div style="margin:1.2rem 0 .6rem;"><a href="/" class="back">← all projects</a></div>
+<div id="work-detail">
+{% include "_detail.html" %}
+</div>
+<p><a href="/work/{{ work.id }}/stop-tracking" class="back">Stop tracking this project…</a></p>
+{% endblock %}

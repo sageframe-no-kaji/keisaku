@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Bulk edit — keisaku{% endblock %}
+{% block head %}{% include "_swap_422.html" %}{% endblock %}
+{% block content %}
+<h1 class="page-h">Bulk edit</h1>
+<p class="page-sub">Every project in one table. Changes save as you make them. A public project enters the feed (public.json); a private one stays on this dashboard. Untick Prominent to keep a public project in the feed without featuring it.</p>
+<div class="desk-tools">
+  <input id="desk-q" class="inp" type="search" placeholder="Search name, id, stage{% if levels.types %}, {{ levels.lower('type') }}{% endif %}{% if levels.families %}, {{ levels.lower('family') }}{% endif %}{% if door_options %}, {{ levels.lower('door') }}{% endif %}" aria-label="Search projects to edit" autocomplete="off">
+  <span id="desk-shown" class="countline" hx-get="/desk{% if sort %}?sort={{ sort }}{% endif %}" hx-trigger="desk-doors-changed from:body" hx-target="#desk-rows" hx-select="#desk-rows" hx-swap="outerHTML"></span>
+  {% include "_desk_count.html" %}
+</div>
+{% set columns = [("name", "Name")] + ([("type", levels.word('type'))] if levels.types else []) + [("stage", "Stage"), ("visibility", "Visibility"), ("importance", "Importance")] + ([("door", levels.word('door')), ("featured", "Introduces it")] if door_options else []) + [("availability", "Availability"), ("in_production", "In production")] %}
+<div class="tbl-wrap">
+<table class="desk">
+  <thead>
+    <tr>
+      {% for key, label in columns %}
+      {% set on = sort and sort.lstrip('-') == key %}
+      <th class="{{ 'on' if on }}"{% if on %} data-dir="{{ 'desc' if sort.startswith('-') else 'asc' }}"{% endif %}><a href="?sort={{ ('-' ~ key) if sort == key else key }}">{{ label }}</a></th>
+      {% endfor %}
+      <th><span class="sr-only">Saved</span></th>
+    </tr>
+  </thead>
+  <tbody id="desk-rows">
+    {% for r in rows %}{% include "_desk_row.html" %}{% endfor %}
+  </tbody>
+</table>
+</div>
+{% if missing %}
+<section class="block missing">
+  <h2 class="section-h" style="color:var(--amber);">Registered, but the folder is gone</h2>
+  <ul class="plain mono-list drift warn">
+    {% for path, work_id in missing %}<li>{{ path }} ({{ work_id }}) · <a href="/work/{{ work_id }}/stop-tracking" class="link">Stop tracking…</a></li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+<script>
+  // Search: every word must appear in a row's data-q.
+  (function () {
+    const box = document.getElementById("desk-q"), shown = document.getElementById("desk-shown");
+    function apply() {
+      const terms = box.value.toLowerCase().split(/\s+/).filter(Boolean);
+      let n = 0;
+      document.querySelectorAll("#desk-rows tr").forEach(function (tr) {
+        const hit = terms.every(function (t) { return tr.dataset.q.includes(t); });
+        tr.hidden = !hit;
+        if (hit) n += 1;
+      });
+      shown.textContent = terms.length ? n + " shown" : "";
+    }
+    box.addEventListener("input", apply);
+    box.addEventListener("keydown", function (e) { if (e.key === "Escape") { box.value = ""; apply(); } });
+    document.body.addEventListener("htmx:afterSwap", apply);  // a swapped row keeps the filter
+  })();
+</script>
+{% endblock %}

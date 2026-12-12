@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Stop tracking {{ work_id }} — keisaku{% endblock %}
+{% block content %}
+<h1 class="page-h">Stop tracking {{ work_id }}?</h1>
+{% if error %}
+<p class="refusal" role="alert">{{ error }}</p>
+<a href="/desk" class="back">Back to the desk</a>
+{% else %}
+<p class="page-sub">keisaku will remove the registration of <strong>{{ work_id }}</strong> from its manifest. The project's folder and every file in it stay as they are. To keep tracking the project but keep it out of the feed, set its visibility to Private instead.</p>
+<p>Registered as: <code>{{ source }}</code></p>
+<form action="/work/{{ work_id }}/stop-tracking" method="post">
+  <input type="hidden" name="source" value="{{ source }}">
+  <input type="hidden" name="revision" value="{{ revision }}">
+  <input type="hidden" name="token" value="{{ token }}">
+  <a href="/desk" autofocus>Cancel</a>
+  <button class="btn" type="submit">Stop tracking</button>
+</form>
+{% endif %}
+{% endblock %}
