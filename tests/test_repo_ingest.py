@@ -142,6 +142,57 @@ def test_lgpl_is_identified_only_with_its_stated_version(
     assert derive_repo_fields(repo)["license"] == expected
 
 
+# Each versioned family with every spelling of its own version, a different
+# version, and a suffixed one. A version is matched as a whole number: `3`,
+# `3.0` and `3.0.0` are one version; `3.1`, `3rc1` and `3.0.1` are others.
+_VERSIONED = [
+    ("GNU GENERAL PUBLIC LICENSE", "3", "GPL-3.0"),
+    ("GNU GENERAL PUBLIC LICENSE", "2", "GPL-2.0"),
+    ("GNU LESSER GENERAL PUBLIC LICENSE", "3", "LGPL-3.0"),
+    ("GNU LESSER GENERAL PUBLIC LICENSE", "2.1", "LGPL-2.1"),
+    ("Apache License,", "2.0", "Apache-2.0"),
+    ("Mozilla Public License", "2.0", "MPL-2.0"),
+]
+
+
+def _spellings(version: str) -> list[str]:
+    """The equivalent spellings of a version: `3`, `3.0`, `3.0.0`."""
+    whole = version.removesuffix(".0")
+    return [whole, f"{whole}.0", f"{whole}.0.0"]
+
+
+@pytest.mark.parametrize(
+    ("title", "stated", "expected"),
+    [
+        *(
+            (title, spelling + tail, spdx)
+            for title, version, spdx in _VERSIONED
+            for spelling in _spellings(version)
+            for tail in (", June 2007", ".", "\n")
+        ),
+        *(
+            (title, wrong, None)
+            for title, version, _ in _VERSIONED
+            for wrong in (
+                f"{version}.1",  # a later point release
+                f"{version}rc1",  # a suffix: a different version
+                f"{version}a",
+                f"{version}-beta",
+                f"{_spellings(version)[1]}.1",  # 3.0.1, 2.1.0.1
+                f"{_spellings(version)[1]}rc1",
+                f"1{version}",  # 13, 12.1: not the same number
+                "9",
+            )
+        ),
+    ],
+)
+def test_a_versioned_licence_matches_its_whole_version(
+    repo: Path, title: str, stated: str, expected: str | None
+) -> None:
+    (repo / "LICENSE").write_text(f"{title}\n   Version {stated} terms\n", encoding="utf-8")
+    assert derive_repo_fields(repo)["license"] == expected
+
+
 def test_unrecognized_license_stays_silent(repo: Path) -> None:
     (repo / "LICENSE").write_text("Bespoke terms: be excellent.\n", encoding="utf-8")
     assert derive_repo_fields(repo)["license"] is None  # flag by absence, no prose

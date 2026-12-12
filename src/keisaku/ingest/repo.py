@@ -109,23 +109,46 @@ def _first_commit(repo_root: Path) -> str | None:
 
 _LICENSE_FILENAMES = ("LICENSE", "LICENSE.md", "LICENSE.txt")
 
+
+def _version(number: str) -> str:
+    """A pattern for one licence version stated as a whole number: `3`,
+    `3.0` and `3.0.0` are the same version, so trailing `.0` parts are
+    allowed; anything more is another version (`3.1`, `3.0.1`) or a
+    suffixed one (`3rc1`, `3a`, `3-beta`), so a letter, a digit, or a `.`,
+    `-` or `+` followed by one may not come next. A full stop or comma that
+    ends the sentence may."""
+    whole = number.removesuffix(".0")
+    return re.escape(whole) + r"(?:\.0)*(?!\w)(?![.+-]\w)"
+
+
 # Pattern to SPDX id, matched against the head of the license file. A
 # recognized licence emits its identifier; an unrecognized one emits None,
-# because prose in an identifier field is invention. A versioned family
-# is recognized only with the version the file states, and the version must
-# stand whole (`Version 2` is not `Version 2.1`): a licence whose version
-# the file does not establish emits None rather than a guessed version.
+# because prose in an identifier field is invention. A versioned family is
+# recognized only with the version the file states (`_version`): a licence
+# whose version the file does not establish emits None rather than a guessed
+# version.
 _LICENSE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"MIT License", re.IGNORECASE), "MIT"),
-    (re.compile(r"Apache License,?\s+Version 2\.0", re.IGNORECASE), "Apache-2.0"),
-    (re.compile(r"GNU GENERAL PUBLIC LICENSE\s+Version 3(?![.\d])", re.IGNORECASE), "GPL-3.0"),
-    (re.compile(r"GNU GENERAL PUBLIC LICENSE\s+Version 2(?![.\d])", re.IGNORECASE), "GPL-2.0"),
     (
-        re.compile(r"GNU LESSER GENERAL PUBLIC LICENSE\s+Version 3(?![.\d])", re.IGNORECASE),
+        re.compile(rf"Apache License,?\s+Version {_version('2.0')}", re.IGNORECASE),
+        "Apache-2.0",
+    ),
+    (
+        re.compile(rf"GNU GENERAL PUBLIC LICENSE\s+Version {_version('3')}", re.IGNORECASE),
+        "GPL-3.0",
+    ),
+    (
+        re.compile(rf"GNU GENERAL PUBLIC LICENSE\s+Version {_version('2')}", re.IGNORECASE),
+        "GPL-2.0",
+    ),
+    (
+        re.compile(rf"GNU LESSER GENERAL PUBLIC LICENSE\s+Version {_version('3')}", re.IGNORECASE),
         "LGPL-3.0",
     ),
     (
-        re.compile(r"GNU LESSER GENERAL PUBLIC LICENSE\s+Version 2\.1(?![.\d])", re.IGNORECASE),
+        re.compile(
+            rf"GNU LESSER GENERAL PUBLIC LICENSE\s+Version {_version('2.1')}", re.IGNORECASE
+        ),
         "LGPL-2.1",
     ),
     (
@@ -135,7 +158,10 @@ _LICENSE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
         "BSD-3-Clause",
     ),
     (re.compile(r"BSD 2-Clause", re.IGNORECASE), "BSD-2-Clause"),
-    (re.compile(r"Mozilla Public License,?\s+(?:Version\s+)?2\.0", re.IGNORECASE), "MPL-2.0"),
+    (
+        re.compile(rf"Mozilla Public License,?\s+(?:Version\s+)?{_version('2.0')}", re.IGNORECASE),
+        "MPL-2.0",
+    ),
     (re.compile(r"ISC License", re.IGNORECASE), "ISC"),
     (re.compile(r"This is free and unencumbered software", re.IGNORECASE), "Unlicense"),
 )
