@@ -121,4 +121,6 @@ def stop_tracking(path: Path, work_id: str, revision: str, source: str) -> Keisa
             )
         manifest_edit._remove_item(doc, "projects", target.index)
 
-    return manifest_edit.apply_edit(path, change, expected_revision=revision)
+    return manifest_edit.apply_edit(
+        path, change, sections=("projects",), expected_revision=revision
+    )

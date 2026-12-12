@@ -11,6 +11,12 @@ The writers cover registering a project, starting a fresh manifest, the
 families, the companion keys on a project entry, and the type and theme
 vocabularies. Changing a project's path stays a text edit.
 
+Values. Each writer names the top-level section it changes, and nothing
+outside it may change: a section that shares a mapping or list with
+another place through a YAML anchor and alias, or takes values through a
+merge key, is refused before anything is written, since changing it in
+place would change the other place too.
+
 Comments. ruamel parks the full-line comments that follow a node on that
 node's last comment token, until the next sibling starts. So a node that is
 removed, or a node appended after it, would take those lines with it or land
@@ -168,12 +174,21 @@ def apply_edit(
     path: Path,
     change: Callable[[CommentedMap], None],
     *,
+    sections: Collection[str] | None = None,
     expected_revision: str | None = None,
 ) -> KeisakuManifest:
     """Read `path`, apply `change` to its round-trip document, validate the
     result as a manifest, and replace the file atomically. Returns the
     validated manifest. Raises ManifestEditError, leaving the file untouched,
     when `change` refuses or the result does not validate.
+
+    `sections` names the top-level keys the edit changes (every editor here
+    names its own). Every other section's values must come through the
+    edit unchanged, so an edited section that shares a mapping or list with
+    any other part of the file through a YAML anchor and alias, or takes
+    values through a merge key (`<<`), is refused before anything changes
+    (`_require_unshared`), and the result is checked against the original
+    outside `sections` before the file is replaced (`_require_untouched`).
 
     `expected_revision`, when given, is the SHA-256 of the file as the caller
     last saw it: a confirmation shown against one version of the file is
@@ -189,17 +204,96 @@ def apply_edit(
         original = path.read_bytes()
         if expected_revision and hashlib.sha256(original).hexdigest() != expected_revision:
             raise ManifestEditError("The manifest changed. Open the confirmation again.")
-        text = original.decode("utf-8")
-        _require_writable(_protection(text, path), path)
-        doc = load_document(text)
+        before = original.decode("utf-8")
+        _require_writable(_protection(before, path), path)
+        doc = load_document(before)
+        if sections is not None:
+            _require_unshared(doc, sections)
         change(doc)
         text = dump_document(doc)
         manifest = _validate(text, path)
         _require_writable(manifest, path)
+        if sections is not None:
+            _require_untouched(before, text, sections)
         if path.read_bytes() != original:
             raise ManifestEditError("The manifest changed while editing. Reload and try again.")
         write_atomically(path, text)
         return manifest
+
+
+def _containers(node: Any, counts: dict[int, int], within: frozenset[int]) -> None:
+    """Count every mapping and list reachable from `node`, once per place
+    it appears: a node an alias repeats is counted at each place."""
+    if not isinstance(node, CommentedMap | CommentedSeq):
+        return
+    counts[id(node)] = counts.get(id(node), 0) + 1
+    if id(node) in within:
+        return  # an alias inside its own anchor: counted, not walked again
+    children = node.values() if isinstance(node, CommentedMap) else node
+    for child in children:
+        _containers(child, counts, within | {id(node)})
+
+
+def _nodes(node: Any) -> list[CommentedMap | CommentedSeq]:
+    """`node` and every mapping and list inside it, each once."""
+    found: dict[int, CommentedMap | CommentedSeq] = {}
+    stack = [node]
+    while stack:
+        current = stack.pop()
+        if isinstance(current, CommentedMap | CommentedSeq) and id(current) not in found:
+            found[id(current)] = current
+            stack.extend(current.values() if isinstance(current, CommentedMap) else current)
+    return list(found.values())
+
+
+def _anchor(node: Any) -> str:
+    name = getattr(getattr(node, "anchor", None), "value", None)
+    return f" &{name}" if name else ""
+
+
+def _require_unshared(doc: CommentedMap, sections: Collection[str]) -> None:
+    """Refuse an edit to a section that shares a mapping or list with any
+    other place in the file, or takes values through a merge key. Editing
+    in place would change every place that shares it, and replacing it
+    would move the anchor's comments; either changes what the person wrote
+    somewhere the edit does not name."""
+    counts: dict[int, int] = {}
+    _containers(doc, counts, frozenset())
+    for section in sections:
+        if section not in doc:
+            continue
+        for node in _nodes(doc[section]):
+            if counts.get(id(node), 0) > 1:
+                raise ManifestEditError(
+                    f"{section} shares part of itself with another place in the manifest "
+                    f"through a YAML anchor{_anchor(node)} and alias, so keisaku cannot change "
+                    "it without changing the other: write the shared part out in full, or "
+                    "make this edit by hand"
+                )
+            merged = getattr(node, "merge", None) if isinstance(node, CommentedMap) else None
+            if merged:
+                source = merged[0][1] if isinstance(merged[0], tuple) else merged[0]
+                raise ManifestEditError(
+                    f"{section} takes values from a YAML anchor{_anchor(source)} through "
+                    "a merge key (<<), so keisaku cannot change it without changing the "
+                    "anchor: write the values out in full, or make this edit by hand"
+                )
+
+
+_ABSENT = object()
+
+
+def _require_untouched(before: str, after: str, sections: Collection[str]) -> None:
+    """Refuse a result whose values differ from the original's anywhere
+    outside `sections`, aliases and merge keys resolved."""
+    plain = YAML(typ="safe", pure=True)
+    old, new = plain.load(before) or {}, plain.load(after) or {}
+    for key in sorted(set(old) | set(new), key=str):
+        if key not in sections and old.get(key, _ABSENT) != new.get(key, _ABSENT):
+            raise ManifestEditError(
+                f"this edit would also change {key}, which it does not name; the manifest "
+                "was left as it was, so make this edit by hand"
+            )
 
 
 def _protection(text: str, path: Path) -> KeisakuManifest | None:
@@ -466,7 +560,7 @@ def add_project(
         _seq(doc, "projects", after="version")
         _append_item(doc, "projects", item)
 
-    return apply_edit(path, change)
+    return apply_edit(path, change, sections=("projects",))
 
 
 # ── the families ─────────────────────────────────────────────────────────────
@@ -524,7 +618,7 @@ def create_family(
         keys.append(("members", _flow_seq([])))
         _append_item(doc, "families", CommentedMap(keys))
 
-    return apply_edit(path, change)
+    return apply_edit(path, change, sections=("families",))
 
 
 def rename_family(path: Path, family_id: str, name: str) -> KeisakuManifest:
@@ -534,7 +628,7 @@ def rename_family(path: Path, family_id: str, name: str) -> KeisakuManifest:
     def change(doc: CommentedMap) -> None:
         _family(doc, family_id)["name"] = name
 
-    return apply_edit(path, change)
+    return apply_edit(path, change, sections=("families",))
 
 
 def set_closeness(path: Path, family_id: str, closeness: str | None) -> KeisakuManifest:
@@ -549,7 +643,7 @@ def set_closeness(path: Path, family_id: str, closeness: str | None) -> KeisakuM
         elif "closeness" in family:
             _remove_key(family, "closeness")
 
-    return apply_edit(path, change)
+    return apply_edit(path, change, sections=("families",))
 
 
 def set_lead(path: Path, family_id: str, lead: str | None) -> KeisakuManifest:
@@ -566,7 +660,7 @@ def set_lead(path: Path, family_id: str, lead: str | None) -> KeisakuManifest:
             raise ManifestEditError(f"lead {lead!r} is not a member of {family_id}")
         _set_key(family, "lead", lead, after="closeness" if "closeness" in family else "name")
 
-    return apply_edit(path, change)
+    return apply_edit(path, change, sections=("families",))
 
 
 def _home_of(doc: CommentedMap, project_id: str) -> CommentedMap | None:
@@ -609,7 +703,7 @@ def add_member(
         _roster(family, "members")
         _append_item(family, "members", project_id)
 
-    return apply_edit(path, change)
+    return apply_edit(path, change, sections=("families",))
 
 
 def remove_member(path: Path, family_id: str, project_id: str) -> KeisakuManifest:
@@ -623,7 +717,7 @@ def remove_member(path: Path, family_id: str, project_id: str) -> KeisakuManifes
             raise ManifestEditError(f"{project_id} is not in {family_id}")
         _take_out(family, project_id)
 
-    return apply_edit(path, change)
+    return apply_edit(path, change, sections=("families",))
 
 
 def delete_family(path: Path, family_id: str) -> KeisakuManifest:
@@ -644,7 +738,7 @@ def delete_family(path: Path, family_id: str) -> KeisakuManifest:
         del families[index]
         _close_gap(doc, "families", index, trailing)
 
-    return apply_edit(path, change)
+    return apply_edit(path, change, sections=("families",))
 
 
 # ── the companion keys on a project entry ────────────────────────────────────
@@ -678,7 +772,7 @@ def _edit_project(
     def apply(doc: CommentedMap) -> None:
         change(_project_item(doc, _validate(dump_document(doc), path), work_id))
 
-    return apply_edit(path, apply)
+    return apply_edit(path, apply, sections=("projects",))
 
 
 def set_companion(path: Path, work_id: str, target: str, role: str) -> KeisakuManifest:
@@ -742,7 +836,8 @@ def set_vocabularies(
         if themes is not None:
             _replace_mapping(doc, "themes", themes)
 
-    return apply_edit(path, change)
+    edited = [name for name, value in (("types", types), ("themes", themes)) if value is not None]
+    return apply_edit(path, change, sections=edited)
 
 
 def _block_map(value: dict[str, Any]) -> CommentedMap:
