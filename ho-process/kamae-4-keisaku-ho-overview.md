@@ -93,3 +93,5 @@ Appended at each ho close.
 - **ho-01 close — 2026-12-12.** The record and the harvesters, at `a882883`. 275 tests, 100 percent coverage. The field table is welded by a classification test.
 - **ho-02 close — 2026-12-12.** The manifest and the refresh loop, at `136aa99`. 484 tests, 99.8 percent coverage. A read-only project is never written; one write path for judgments.
 - **ho-03 close — 2026-12-12.** The aggregate and the feed, at `350b40d`. 647 tests, 99.85 percent coverage. Phase 1 complete. Two boundary tests guard `public.json`, one driven by the classification itself. Independent review of ho-01 through ho-03 dispatched against this revision.
+- **ho-04 close — 2026-12-12.** Command line, agents, watch, at `58c2e1d`. 832 tests. First run works end to end from an empty folder.
+- **Review, ho-01 through ho-03 — 2026-12-12.** Pass 1 by a GPT-family reviewer at `350b40d`: Return, eleven must-fix findings and one documentation correction, two of them paths by which private text or credentials could reach the feed. All repaired at `c2dccbe`. Pass 2 dispatched.
