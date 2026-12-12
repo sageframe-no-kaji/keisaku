@@ -8,6 +8,8 @@ recorded derived default, with the drift kept visible in
 
 from typing import Any
 
+import pytest
+
 from keisaku.merge import merge, merge_record
 from keisaku.models import KeisakuProvenance, Link, WorkRecord
 
@@ -212,3 +214,23 @@ def test_multi_prior_without_match_never_falls_back() -> None:
     envelope = {"keisaku": 1, "works": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}]}
     result = merge(envelope, [_derived()])
     assert [r.id for r in result] == ["x", "a", "b"]
+
+
+@pytest.mark.parametrize(
+    "work",
+    [
+        "not a record",
+        {"id": "x", "name": "X", "_keisaku": []},  # an empty list is not an absence
+        {"id": "x", "name": "X", "_keisaku": {"derived_defaults": []}},
+        {"id": "x", "name": "X", "_keisaku": "oops"},
+    ],
+    ids=["not-a-record", "provenance-an-empty-list", "defaults-an-empty-list", "provenance-text"],
+)
+def test_a_prior_the_merge_cannot_read_stops_it(work: Any) -> None:
+    with pytest.raises(ValueError):
+        merge({"works": [work]}, [_derived()])
+
+
+def test_a_prior_with_null_provenance_has_no_recorded_defaults() -> None:
+    (merged,) = merge({"works": [{"id": "x", "name": "Hand", "_keisaku": None}]}, [_derived()])
+    assert merged.name == "Hand"  # no baseline: the differing value is a judgment
