@@ -39,7 +39,7 @@ from keisaku.manifest import KeisakuManifest, ProjectEntry
 from keisaku.merge import merge
 from keisaku.models import WorkRecord
 from keisaku.overlay import overlay_live
-from keisaku.refresh import derive_entry_record
+from keisaku.refresh import derive_entry_record, live_id
 from keisaku.statefile import StateFileError, read_state_file, state_file_path
 from keisaku.status_projection import StatusAggregate, with_members
 
@@ -117,6 +117,22 @@ def home_entry(manifest: KeisakuManifest, work_id: str) -> ProjectEntry | None:
     return homes[0] if homes else None
 
 
+def _focused_homes(manifest: KeisakuManifest, work_id: str) -> list[ProjectEntry]:
+    """The entries a focused read derives live, in manifest order: those
+    whose persisted records carry `work_id`, and, so that a project
+    registered but not yet refreshed is found as the full live read finds
+    it, those with no readable record whose live derivation would carry it.
+    Empty for an id no registered project carries."""
+    homes: list[ProjectEntry] = []
+    for entry in manifest.projects:
+        records = load_entry_records(entry, DriftReport())  # the feeds flag for themselves
+        if any(record.id == work_id for record, _ in records) or (
+            not records and entry.root().exists() and live_id(entry) == work_id
+        ):
+            homes.append(entry)
+    return homes
+
+
 def compose_live(manifest: KeisakuManifest) -> StatusAggregate:
     """The full live read: every project derived fresh, then the view
     pipeline over the union. `members` are the records in manifest order,
@@ -129,14 +145,15 @@ def compose_live(manifest: KeisakuManifest) -> StatusAggregate:
 
 def compose_focused(manifest: KeisakuManifest, work_id: str) -> Aggregate:
     """The single-project fast path: derive the project's home entries live
-    (more than one when the id collides, which the drift report flags), read
-    every other project from disk, then the view pipeline over the
+    (more than one when the id collides, which the drift report flags; a
+    project not yet refreshed is found by the id its derivation would give
+    it), read every other project from disk, then the view pipeline over the
     union. Sound because `relationships` is editorial: a sibling's state file
     carries its declared edges exactly as a live derivation would, and the
     siblings' derived fields are not what this call is for. An unknown id
     degrades to the plain persisted compose; the caller reports the miss.
     """
-    homes = home_entries(manifest, work_id)
+    homes = _focused_homes(manifest, work_id)
     drift = DriftReport()
     origins: list[tuple[WorkRecord, str]] = []
     for entry in manifest.projects:

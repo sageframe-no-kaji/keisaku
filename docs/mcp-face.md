@@ -74,7 +74,7 @@ One project's whole current state in one call; the call to make before working o
 - `edges`: the project's edges in both directions, inferred mirrors marked.
 - `drift`: the drift items that name this project.
 
-The asked-for project is always derived fresh; every other project is read from its state file. That is sound because relationships are judgments: a state file carries its project's declared edges exactly as a fresh derivation would. An unknown id is an error that points at `overview()`.
+The asked-for project is always derived fresh, a project registered but not yet refreshed included (it is found by the id its derivation gives it, as `overview()` finds it); every other project is read from its state file. That is sound because relationships are judgments: a state file carries its project's declared edges exactly as a fresh derivation would. An unknown id is an error that points at `overview()`.
 
 ### `graph(work_id=None)`
 

@@ -20,7 +20,7 @@ from typing import Any
 
 from keisaku.ingest.closeout import load_state_block
 from keisaku.ingest.description import parse_description
-from keisaku.ingest.repo import derive_repo_fields
+from keisaku.ingest.repo import derive_repo_fields, kebab
 from keisaku.manifest import KeisakuManifest, ProjectEntry
 from keisaku.merge import merge, merge_record
 from keisaku.models import SPEC_VERSION, KeisakuProvenance, Link, WorkRecord
@@ -75,7 +75,7 @@ def derive_record(repo_root: Path, contract_path: Path | None = None) -> WorkRec
     if manifest is not None:
         sources["manifest"] = manifest
 
-    work_id = str(fields["id"]) if fields["id"] else repo_root.name
+    work_id = folder_id(repo_root)
     name = str(fields["name"]) if fields["name"] else repo_root.name
     tags = [tag for tag in _as_list(fields["tags"]) if isinstance(tag, str)]
     links = [link for link in _as_list(fields["links"]) if isinstance(link, Link)]
@@ -126,6 +126,19 @@ def _as_list(value: object) -> list[object]:
 
 def _opt_str(value: object) -> str | None:
     return value if isinstance(value, str) else None
+
+
+def folder_id(repo_root: Path) -> str:
+    """The id a derivation gives a project from its folder: the folder's
+    name in kebab-case, or the name as it is when nothing of it survives."""
+    return kebab(repo_root.resolve().name) or repo_root.name
+
+
+def live_id(entry: ProjectEntry) -> str:
+    """The id a fresh derivation gives a manifest entry's record, without
+    deriving it: its declared `id`, else its folder's (`derive_entry_record`
+    seats the declared one)."""
+    return entry.id or folder_id(entry.root())
 
 
 def derive_entry_record(entry: ProjectEntry, root: Path | None = None) -> WorkRecord:
