@@ -4,7 +4,8 @@ contract (`docs/description-contract.md`, clauses D1 to D7).
 A pure parse: the first paragraph becomes `short_description`, the following
 paragraphs become `substantive_description` items (D3 to D5). The parser takes
 what is declared verbatim; it never invents and never truncates. Absence is
-silent (D7: the description is enrichment, not drift); an empty file flags.
+silent (D7: the description is enrichment, not drift); an empty or unreadable
+file flags.
 Both fields land as override-class derived defaults (D6), recorded by the
 derivation so a judgment keeps beating the file.
 """
@@ -58,7 +59,10 @@ def parse_description(entry_root: Path) -> DescriptionParse:
     path = entry_root / DESCRIPTION_RELPATH
     if not path.exists():
         return DescriptionParse()
-    text = path.read_text(encoding="utf-8", errors="replace")
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return DescriptionParse(source=path, issues=["description-unreadable"])
     body = without_state_summary(_FRONTMATTER.sub("", text, count=1))
     paragraphs = _paragraphs(body)
     if not paragraphs:

@@ -310,15 +310,19 @@ def test_a_command_past_its_timeout_is_killed_and_once_exits_one(
 def test_a_raising_regeneration_leaves_the_files_whole_and_exits_one(
     tmp_path: Path, corpus: tuple[Path, Path]
 ) -> None:
-    manifest, repo = corpus
+    manifest, _ = corpus
     out = tmp_path / "out"
     args = ["watch", "--once", "--manifest", str(manifest), "--out", str(out)]
     assert runner.invoke(app, args).exit_code == 0
     before = {name: (out / name).read_bytes() for name in _JSON_FILES}
 
-    # A Kamae 6 whose bytes are not UTF-8: data that makes the derivation raise.
-    (repo / "ho-process" / "kamae-6-alpha-state-memory.md").write_bytes(b"\xff\xfe broken")
-    result = runner.invoke(app, args)
+    # An output folder the regeneration cannot write into makes it raise.
+    # (A project's malformed source never does: it degrades and is flagged.)
+    out.chmod(0o555)
+    try:
+        result = runner.invoke(app, args)
+    finally:
+        out.chmod(0o755)
     assert result.exit_code == 1
     assert "regeneration failed" in result.stderr and "Traceback" in result.stderr
     assert {name: (out / name).read_bytes() for name in _JSON_FILES} == before

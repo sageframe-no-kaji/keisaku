@@ -64,7 +64,11 @@ def derive_record(repo_root: Path, contract_path: Path | None = None) -> WorkRec
     if (repo_root / "README.md").exists():
         sources["readme"] = "README.md"
     if parse.source is not None:
-        sources["contract"] = str(parse.source.relative_to(repo_root))
+        sources["contract"] = str(
+            parse.source.relative_to(repo_root)
+            if parse.source.is_relative_to(repo_root)
+            else parse.source
+        )
     if description.source is not None:
         sources["description"] = str(description.source.relative_to(repo_root))
     manifest = next((name for name in _MANIFEST_FILES if (repo_root / name).exists()), None)

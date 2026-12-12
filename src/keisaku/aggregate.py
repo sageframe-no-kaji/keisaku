@@ -30,7 +30,6 @@ member with no record, a companion whose parent cannot be found, two records
 with one id: each is a line in the ledger, and composition carries on.
 """
 
-import json
 import re
 from collections import Counter
 from dataclasses import asdict, dataclass, field
@@ -63,7 +62,12 @@ from keisaku.models import (
 )
 from keisaku.overlay import overlay_live
 from keisaku.refresh import derive_entry_record
-from keisaku.statefile import read_state_file, read_works, state_file_path
+from keisaku.statefile import (
+    StateFileError,
+    read_state_file,
+    read_works,
+    state_file_path,
+)
 
 # The narrative types whose one declaration holds in both directions.
 SYMMETRIC_TYPES = frozenset(
@@ -208,16 +212,28 @@ def load_entry_records(entry: ProjectEntry, drift: DriftReport) -> list[tuple[Wo
         return records
     try:
         envelope = read_state_file(path)
-    except json.JSONDecodeError as exc:
-        drift.missing.append(f"unreadable-state-file: {root.name} ({exc.msg})")
+    except StateFileError as exc:
+        drift.missing.append(f"unreadable-state-file: {root.name} ({exc.reason})")
         return records
+    for _, record in valid_works(envelope, root.name, drift):
+        records.append((stamp_entry(entry, record), RepoOrigin(entry)))
+    return records
+
+
+def valid_works(
+    envelope: dict[str, Any] | None, label: str, drift: DriftReport
+) -> list[tuple[dict[str, Any], WorkRecord]]:
+    """The envelope's records that validate, each beside its raw dict; every
+    one that does not is flagged under `label` and left out, so one bad
+    record never hides its valid siblings."""
+    valid: list[tuple[dict[str, Any], WorkRecord]] = []
     for raw in read_works(envelope):
         try:
-            records.append((stamp_entry(entry, WorkRecord.model_validate(raw)), RepoOrigin(entry)))
+            valid.append((raw, WorkRecord.model_validate(raw)))
         except ValidationError:
-            label = raw.get("id", "?") if isinstance(raw, dict) else "?"
-            drift.missing.append(f"unreadable-state-file: {root.name} (invalid record {label})")
-    return records
+            name = raw.get("id", "?") if isinstance(raw, dict) else "?"
+            drift.missing.append(f"unreadable-state-file: {label} (invalid record {name})")
+    return valid
 
 
 def load_overlaid_records(entry: ProjectEntry, drift: DriftReport) -> list[tuple[WorkRecord, str]]:

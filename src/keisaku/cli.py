@@ -247,7 +247,11 @@ def _refresh_one(target: Path, manifest_path: Path | None) -> None:
             manifest.require_writable_source(root)
         except ValueError as exc:
             _fail(str(exc))
-    for record in run_refresh(root):
+    try:
+        records = run_refresh(root)
+    except (ValueError, OSError) as exc:
+        _fail(f"not refreshed, left as it was: {root / '.keisaku.json'} ({exc})")
+    for record in records:
         stage = record.state.stage.value if record.state and record.state.stage else "unknown"
         typer.echo(f"{record.id}: stage {stage}")
     typer.echo(f"wrote {root / '.keisaku.json'}")

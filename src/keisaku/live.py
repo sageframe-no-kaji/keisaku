@@ -24,8 +24,6 @@ the pipeline), and `status_projection` (the membership), which keeps the
 import direction acyclic.
 """
 
-import json
-
 from keisaku.aggregate import (
     Aggregate,
     DriftReport,
@@ -34,6 +32,7 @@ from keisaku.aggregate import (
     load_entry_records,
     load_overlaid_records,
     stamp_entry,
+    valid_works,
 )
 from keisaku.ingest.closeout import load_state_block
 from keisaku.manifest import KeisakuManifest, ProjectEntry
@@ -41,7 +40,7 @@ from keisaku.merge import merge
 from keisaku.models import WorkRecord
 from keisaku.overlay import overlay_live
 from keisaku.refresh import derive_entry_record
-from keisaku.statefile import read_state_file, state_file_path
+from keisaku.statefile import StateFileError, read_state_file, state_file_path
 from keisaku.status_projection import StatusAggregate, with_members
 
 
@@ -64,9 +63,14 @@ def live_entry_records(entry: ProjectEntry, drift: DriftReport) -> list[tuple[Wo
         if not path.exists():
             drift.missing.append(f"missing-state-file: {root.name}")
         try:
-            records = merge(read_state_file(path), [derived])
-        except json.JSONDecodeError as exc:
-            drift.missing.append(f"unreadable-state-file: {root.name} ({exc.msg})")
+            envelope = read_state_file(path)
+        except StateFileError as exc:
+            drift.missing.append(f"unreadable-state-file: {root.name} ({exc.reason})")
+        else:
+            # Only the records that validate are merged: an invalid one is
+            # flagged and left out, as the persisted read leaves it out.
+            works = [raw for raw, _ in valid_works(envelope, root.name, drift)]
+            records = merge({"works": works} if envelope is not None else None, [derived])
     parse = load_state_block(root, entry.contract_path)
     return [
         (stamp_entry(entry, overlay_live(record, parse)), RepoOrigin(entry)) for record in records

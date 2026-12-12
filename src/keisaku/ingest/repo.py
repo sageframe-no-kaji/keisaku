@@ -35,13 +35,13 @@ def kebab(name: str) -> str:
 
 
 def _read_text(path: Path) -> str | None:
-    """A cold source's text, or None when absent or unreadable: sources
-    degrade, never raise. Any state-summary block in it is taken out first:
+    """A cold source's text, or None when absent, unreadable, or not UTF-8:
+    sources degrade, never raise. Any state-summary block in it is taken out first:
     the block is private wherever it is kept, and every field this ingest
     derives is public."""
     try:
         return without_state_summary(path.read_text(encoding="utf-8"))
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return None
 
 
@@ -83,6 +83,7 @@ def _git(repo_root: Path, *args: str) -> str | None:
             cwd=repo_root,
             capture_output=True,
             text=True,
+            errors="replace",
             check=True,
         )
     except (subprocess.CalledProcessError, FileNotFoundError):
@@ -163,7 +164,10 @@ def _pyproject_deps(repo_root: Path) -> list[str] | None:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError:
         return None
-    specs = data.get("project", {}).get("dependencies", [])
+    project = data.get("project", {})
+    specs = project.get("dependencies", []) if isinstance(project, dict) else []
+    if not isinstance(specs, list):
+        return []  # a manifest of the wrong shape declares nothing readable
     return [name for spec in specs if isinstance(spec, str) and (name := _dep_name(spec))]
 
 
@@ -210,6 +214,8 @@ def _package_json_deps(repo_root: Path) -> list[str] | None:
         data = json.loads(text)
     except json.JSONDecodeError:
         return None
+    if not isinstance(data, dict):
+        return []  # valid JSON of the wrong shape declares nothing readable
     deps = data.get("dependencies", {})
     return list(deps) if isinstance(deps, dict) else []
 

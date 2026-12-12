@@ -21,7 +21,7 @@ A small markdown file each project carries about itself: one sentence saying wha
 - **D4 — The one-liner.** The first paragraph is the one-sentence description and derives `short_description`. It should be one sentence; the parser takes it verbatim either way. Keisaku prods; it never invents or truncates.
 - **D5 — The full description.** Every following paragraph derives one item of `substantive_description`, a list of paragraphs. Four to six sentences across one or more paragraphs is the intended weight.
 - **D6 — Ownership.** Both fields are **override-class**: the file provides the derived default, and a judgment written in the state file (by hand or through an editorial write) beats it, with the drift visible in `_keisaku.derived_defaults`. To let the file rule again, remove the state-file value once; the derivation takes over at the next refresh.
-- **D7 — Absence and emptiness.** No file means no default and no flag: the description is enrichment, not drift. A file that exists but derives nothing flags `description-empty` in `_keisaku.contract_issues`.
+- **D7 — Absence and emptiness.** No file means no default and no flag: the description is enrichment, not drift. A file that exists but derives nothing flags `description-empty` in `_keisaku.contract_issues`, and one that cannot be read at all (a folder in its place, no permission) flags `description-unreadable`.
 
 ## Complete example
 

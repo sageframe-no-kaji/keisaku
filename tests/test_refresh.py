@@ -221,7 +221,8 @@ def test_refresh_all_survives_an_unreadable_state_file(tmp_path: Path) -> None:
         state_file_path(roots[2].resolve()),
     ]
     assert [path for path, _ in report.failed] == [state_file_path(roots[1].resolve())]
-    assert "JSONDecodeError" in report.failed[0][1]
+    assert report.failed[0][1].startswith("StateFileError: ")
+    assert report.failed[0][1].endswith("Expecting value")
     assert corrupt.read_text(encoding="utf-8") == '{"keisaku": 1, "works": ['  # left as it was
 
 

@@ -51,16 +51,42 @@ def state_edit(path: Path) -> Iterator[None]:
         os.close(fd)
 
 
+class StateFileError(ValueError):
+    """A state file that exists but cannot be read as an envelope: it cannot
+    be opened or decoded, is not JSON, or is JSON of another shape. `reason`
+    says which, in a few words for the drift report. Nothing that reads a
+    state file ever rewrites one that raised this: the file is someone's
+    judgments, kept as it is for recovery."""
+
+    def __init__(self, path: Path, reason: str) -> None:
+        super().__init__(f"unreadable state file {path}: {reason}")
+        self.reason = reason
+
+
 def read_state_file(path: Path) -> dict[str, Any] | None:
     """Read the raw envelope dict, or None if the file does not exist.
 
     Returns the raw dict (not a model) because the merge lifts editorial
     fields off it verbatim: it must see what is actually on disk, hand edits
-    included.
+    included. The envelope's shape is checked here, at the boundary: an
+    object whose `works`, when present, is a list. The records in it are
+    not, so a reader can keep the valid ones beside an invalid one. Raises
+    StateFileError for a file that is not such an envelope.
     """
     if not path.exists():
         return None
-    data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise StateFileError(path, exc.strerror or type(exc).__name__) from exc
+    except UnicodeDecodeError as exc:
+        raise StateFileError(path, "not UTF-8") from exc
+    except json.JSONDecodeError as exc:
+        raise StateFileError(path, exc.msg) from exc
+    if not isinstance(data, dict):
+        raise StateFileError(path, "not a JSON object")
+    if not isinstance(data.get("works", []), list):
+        raise StateFileError(path, "works is not a list")
     return data
 
 

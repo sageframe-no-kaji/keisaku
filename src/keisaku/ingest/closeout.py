@@ -38,6 +38,7 @@ CONTRACT_ISSUE_PREFIXES = (
     "missing-label",
     "labels-out-of-order",
     "contract-file-missing",
+    "contract-file-unreadable",
     "no-contract-source",
     "as_of-in-future",
     "blocked-wording",
@@ -247,6 +248,7 @@ def _last_commit_date(repo_root: Path, file: Path) -> str | None:
             cwd=repo_root,
             capture_output=True,
             text=True,
+            errors="replace",
             check=True,
         )
     except (subprocess.CalledProcessError, FileNotFoundError, ValueError):
@@ -281,9 +283,9 @@ def _contract_as_of(repo_root: Path, file: Path) -> tuple[str | None, list[str]]
 def load_state_block(repo_root: Path, contract_path: Path | None = None) -> ContractParse:
     """Resolve a project's contract file (C8), parse it, and date it (C9).
 
-    Degrades per C11: a missing declared file, a missing Kamae 6, or a file
-    without the token each yield a null block and their flag, never an
-    exception.
+    Degrades per C11: a missing declared file, a missing Kamae 6, a file
+    that cannot be read as UTF-8 text, or a file without the token each
+    yield a null block and their flag, never an exception.
     """
     if contract_path is not None:
         file = repo_root / contract_path
@@ -294,7 +296,16 @@ def load_state_block(repo_root: Path, contract_path: Path | None = None) -> Cont
         if found is None:
             return ContractParse(None, ["no-contract-source"], None)
         file = found
-    text = file.read_text(encoding="utf-8")
+    try:
+        text = file.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        reason = (
+            "not UTF-8"
+            if isinstance(exc, UnicodeDecodeError)
+            else exc.strerror or type(exc).__name__
+        )
+        name = contract_path if contract_path is not None else file.relative_to(repo_root)
+        return ContractParse(None, [f"contract-file-unreadable: {name} ({reason})"], None)
     as_of, clock_issues = _contract_as_of(repo_root, file)
     block, issues = parse_state_summary(text, as_of=as_of)
     return ContractParse(block, [*issues, *clock_issues], file)

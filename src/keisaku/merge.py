@@ -41,7 +41,11 @@ from keisaku.models import (
 
 def _prior_derived_defaults(prior: dict[str, Any]) -> dict[str, Any]:
     provenance = prior.get("_keisaku") or {}
-    defaults: dict[str, Any] = provenance.get("derived_defaults") or {}
+    if not isinstance(provenance, dict):
+        raise ValueError(f"record {prior.get('id', '?')!r}: _keisaku is not a mapping")
+    defaults = provenance.get("derived_defaults") or {}
+    if not isinstance(defaults, dict):
+        raise ValueError(f"record {prior.get('id', '?')!r}: derived_defaults is not a mapping")
     return defaults
 
 
@@ -90,6 +94,9 @@ def merge(
 ) -> list[WorkRecord]:
     """Merge a project's freshly derived records with its on-disk envelope.
 
+    Raises ValueError, before merging anything, when an entry in the
+    envelope is not a record or its provenance is not a mapping.
+
     Output order: derived records first (merged with their id-keyed prior
     where one exists), then unmatched prior records carried forward verbatim.
 
@@ -99,6 +106,12 @@ def merge(
     never split one work into two records.
     """
     prior_works: list[dict[str, Any]] = (existing_envelope or {}).get("works") or []
+    for work in prior_works:
+        # A raw entry the merge cannot read stops the merge: the caller keeps
+        # the file as it is rather than rewrite someone's records around it.
+        if not isinstance(work, dict):
+            raise ValueError(f"a state-file entry is not a record: {work!r:.40}")
+        _prior_derived_defaults(work)
     pairs: dict[int, dict[str, Any]] = {}
     used: set[int] = set()
 

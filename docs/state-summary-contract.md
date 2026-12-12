@@ -68,6 +68,8 @@ Resolution order per project:
 2. Otherwise the canonical Kamae 6 glob, `kamae-6-*-state-memory.md`, first match sorted, searched in `ho-process-private/` and then `ho-process/`. A project using the nested-private posture keeps its canonical process documents in `ho-process-private/`, and any `ho-process/` beside it is a public derivative, so the private one is read when it exists.
 3. Neither gives no block and `no-contract-source`.
 
+A file found either way that cannot be read as UTF-8 text (a folder in its place, no permission, other bytes) yields no block and `contract-file-unreadable: <path> (<reason>)`.
+
 ### C9 — `state.as_of`
 
 The block carries no date, so `as_of` derives from the contract file as the **newer** of two dates: the date of the last git commit touching it (`git log -1 --format=%cs -- <file>`) and the file's filesystem mtime as an ISO date. Either source alone when the other is absent (an untracked or ignored file, a tree with no `.git`, a synced copy); no date at all only when both are. No parsed block means no `as_of`. An mtime later than today is flagged `as_of-in-future: <date>` (a clock skew or a copied file); the value still flows, and the parser never clamps it.
@@ -86,7 +88,7 @@ A project's hot state is **stale** when `state.as_of` predates the record's `las
 
 A broken *source* is never an error. The record still emits, hot fields are null where the source failed, and every degradation is flagged as a contract issue, a short greppable string:
 
-`token-missing` · `multiple-blocks: <n>` · `missing-label: <LABEL>` · `labels-out-of-order` · `contract-file-missing: <path>` · `no-contract-source` · `as_of-in-future: <date>` · `blocked-wording: <first 20 chars>`
+`token-missing` · `multiple-blocks: <n>` · `missing-label: <LABEL>` · `labels-out-of-order` · `contract-file-missing: <path>` · `contract-file-unreadable: <path> (<reason>)` · `no-contract-source` · `as_of-in-future: <date>` · `blocked-wording: <first 20 chars>`
 
 These flags are not persisted. The state file carries no hot layer, and these flags are cut from the block's text (`blocked-wording` quotes it). Every reader takes them from the live parse into `_keisaku.contract_issues`, beside the persisted flags of other contracts (the description contract's).
 

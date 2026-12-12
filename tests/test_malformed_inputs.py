@@ -1,0 +1,278 @@
+"""One project's malformed input never takes the others down.
+
+Each case breaks one input of the first of two refreshed projects: its state
+file (valid JSON of the wrong shape, undecodable bytes, a folder where the
+file should be, a record whose provenance is not a mapping), a package
+manifest of the wrong shape, an undecodable README or contract file, a
+folder where the description or the declared contract should be. Then the
+refresh, the persisted compose, the live compose, the status compose and a
+focused read all carry on: the broken project is reported (as a failed
+refresh, a drift line, or a contract issue), its state file is left as it
+was for recovery, and the healthy project after it is read and written as
+before.
+"""
+
+import json
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import anyio
+import pytest
+from mcp.shared.memory import create_connected_server_and_client_session
+from typer.testing import CliRunner
+
+from conftest import make_project, write_state
+from keisaku import mcp_server
+from keisaku.aggregate import compose
+from keisaku.cli import app
+from keisaku.live import compose_focused, compose_live
+from keisaku.manifest import load_manifest, projections_dir
+from keisaku.refresh import refresh_all
+from keisaku.status_projection import compose_status
+from keisaku.watch import run_once
+
+Break = Callable[[Path], None]
+
+
+def _state(root: Path) -> Path:
+    return root / ".keisaku.json"
+
+
+def _as_array(root: Path) -> None:
+    _state(root).write_text('["a", "b"]\n', "utf-8")
+
+
+def _works_not_a_list(root: Path) -> None:
+    _state(root).write_text('{"keisaku": 1, "works": "oops"}\n', "utf-8")
+
+
+def _undecodable_state(root: Path) -> None:
+    _state(root).write_bytes(b'{"keisaku": 1, "works": [\xff\xfe]}\n')
+
+
+def _state_is_a_folder(root: Path) -> None:
+    _state(root).unlink()
+    _state(root).mkdir()
+
+
+def _provenance_not_a_mapping(root: Path) -> None:
+    write_state(root, {"id": "broken", "name": "Broken", "_keisaku": "oops"})
+
+
+def _defaults_not_a_mapping(root: Path) -> None:
+    write_state(
+        root,
+        {
+            "id": "broken",
+            "name": "Broken",
+            "_keisaku": {"generated_at": "x", "derived_defaults": ["id"]},
+        },
+    )
+
+
+def _non_record_beside_a_valid_one(root: Path) -> None:
+    write_state(root, {"id": "broken", "name": "Broken", "importance": 3}, "not a record")  # type: ignore[arg-type]  # a non-dict entry is the case under test
+
+
+# The state-file cases: the refresh must fail the entry and keep its bytes.
+STATE_BREAKS: dict[str, Break] = {
+    "array": _as_array,
+    "works-not-a-list": _works_not_a_list,
+    "undecodable": _undecodable_state,
+    "folder": _state_is_a_folder,
+    "provenance-not-a-mapping": _provenance_not_a_mapping,
+    "defaults-not-a-mapping": _defaults_not_a_mapping,
+    "non-record-sibling": _non_record_beside_a_valid_one,
+}
+
+
+def _package_json_array(root: Path) -> None:
+    (root / "package.json").write_text("[]\n", "utf-8")
+
+
+def _pyproject_project_not_a_table(root: Path) -> None:
+    (root / "pyproject.toml").write_text('project = "lamp"\n', "utf-8")
+
+
+def _pyproject_dependencies_not_a_list(root: Path) -> None:
+    (root / "pyproject.toml").write_text('[project]\ndependencies = "lampkit"\n', "utf-8")
+
+
+def _undecodable_readme(root: Path) -> None:
+    (root / "README.md").write_bytes(b"# Broken \xff\n\nLive demo: [d](https://d.example)\n")
+
+
+def _undecodable_contract(root: Path) -> None:
+    (root / "ho-process" / "kamae-6-broken-state-memory.md").write_bytes(b"**STATE-SUMMARY**\n\xff")
+
+
+def _contract_is_a_folder(root: Path) -> None:
+    k6 = root / "ho-process" / "kamae-6-broken-state-memory.md"
+    k6.unlink()
+    k6.mkdir()
+
+
+def _description_is_a_folder(root: Path) -> None:
+    (root / "metadata" / "description.md").mkdir(parents=True)
+
+
+# The source cases: the project still refreshes, and the source degrades.
+SOURCE_BREAKS: dict[str, Break] = {
+    "package-json-array": _package_json_array,
+    "pyproject-project-not-a-table": _pyproject_project_not_a_table,
+    "pyproject-dependencies-not-a-list": _pyproject_dependencies_not_a_list,
+    "undecodable-readme": _undecodable_readme,
+    "undecodable-contract": _undecodable_contract,
+    "contract-is-a-folder": _contract_is_a_folder,
+    "description-is-a-folder": _description_is_a_folder,
+}
+
+
+@pytest.fixture
+def pair(tmp_path: Path) -> Path:
+    """Two refreshed projects, `broken` before `healthy`."""
+    for name in ("broken", "healthy"):
+        make_project(tmp_path, name)
+    path = tmp_path / "keisaku.yaml"
+    path.write_text("version: 1\nprojects:\n  - path: broken\n  - path: healthy\n", "utf-8")
+    assert not refresh_all(load_manifest(path)).failed
+    return path
+
+
+def _every_read_carries_on(path: Path) -> None:
+    manifest = load_manifest(path)
+    for agg in (compose(manifest), compose_live(manifest), compose_status(manifest)):
+        assert "healthy" in {record.id for record in agg.records}
+    focused = compose_focused(manifest, "healthy")
+    assert any(record.id == "healthy" and record.state for record in focused.records)
+
+
+@pytest.mark.parametrize("brk", STATE_BREAKS.values(), ids=list(STATE_BREAKS))
+def test_a_malformed_state_file_is_reported_and_kept(pair: Path, brk: Break) -> None:
+    broken, healthy = pair.parent / "broken", pair.parent / "healthy"
+    brk(broken)
+    kept = _state(broken).read_bytes() if _state(broken).is_file() else None
+    healthy_state = _state(healthy)
+    healthy_state.unlink()  # so the refresh has something to write for it
+
+    report = refresh_all(load_manifest(pair))
+    assert [failed for failed, _ in report.failed] == [_state(broken)]
+    assert report.written == [healthy_state]
+    if kept is not None:
+        assert _state(broken).read_bytes() == kept  # preserved for recovery
+    _every_read_carries_on(pair)
+    live = compose_live(load_manifest(pair))
+    assert any("unreadable-state-file: broken" in item for item in live.drift.missing)
+    assert "broken" in {record.id for record in live.records}  # served from its derivation
+
+
+@pytest.mark.parametrize("brk", SOURCE_BREAKS.values(), ids=list(SOURCE_BREAKS))
+def test_a_malformed_source_degrades_and_the_refresh_carries_on(pair: Path, brk: Break) -> None:
+    brk(pair.parent / "broken")
+    report = refresh_all(load_manifest(pair))
+    assert report.failed == []
+    _every_read_carries_on(pair)
+    live = compose_live(load_manifest(pair))
+    assert "broken" in {record.id for record in live.records}
+
+
+def test_a_dependency_string_is_not_read_letter_by_letter(pair: Path) -> None:
+    _pyproject_dependencies_not_a_list(pair.parent / "broken")
+    live = compose_live(load_manifest(pair))
+    broken = next(record for record in live.records if record.id == "broken")
+    assert (broken.tech_stack, broken.tags) == ("Python", ["python"])
+
+
+def test_a_contract_kept_outside_the_project_is_read(tmp_path: Path) -> None:
+    make_project(tmp_path, "lantern")
+    outside = tmp_path / "notes" / "lantern-state.md"
+    outside.parent.mkdir()
+    outside.write_text("**STATE-SUMMARY**\n- **NEXT** — from outside.\n", "utf-8")
+    path = tmp_path / "keisaku.yaml"
+    path.write_text(
+        f"version: 1\nprojects:\n  - path: lantern\n    contract_path: {outside}\n", "utf-8"
+    )
+    assert not refresh_all(load_manifest(path)).failed
+    (record,) = compose_live(load_manifest(path)).records
+    assert record.state is not None and record.state.next == "from outside."
+    assert record.provenance is not None
+    assert record.provenance.sources["contract"] == str(outside)
+
+
+def test_an_unreadable_contract_is_flagged_not_raised(pair: Path) -> None:
+    _undecodable_contract(pair.parent / "broken")
+    live = compose_live(load_manifest(pair))
+    broken = next(record for record in live.records if record.id == "broken")
+    assert broken.state is None
+    assert broken.provenance is not None
+    assert any(
+        i.startswith("contract-file-unreadable: ") for i in broken.provenance.contract_issues
+    )
+
+
+def test_a_valid_sibling_record_is_still_read_beside_a_broken_one(pair: Path) -> None:
+    _non_record_beside_a_valid_one(pair.parent / "broken")
+    persisted = compose(load_manifest(pair))
+    assert [r.importance for r in persisted.records if r.id == "broken"] == [3]
+    live = compose_live(load_manifest(pair))
+    assert [r.importance for r in live.records if r.id == "broken"] == [3]
+
+
+# ── the faces ────────────────────────────────────────────────────────────────
+
+
+def test_the_command_line_reads_and_refreshes_past_a_broken_project(
+    pair: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _as_array(pair.parent / "broken")
+    monkeypatch.chdir(pair.parent)
+    runner = CliRunner()
+    status = runner.invoke(app, ["status", "--manifest", str(pair)])
+    assert status.exit_code == 0, status.output
+    assert "healthy" in status.stdout and "unreadable-state-file: broken" in status.stdout
+    refreshed = runner.invoke(app, ["refresh", "--manifest", str(pair)])
+    assert refreshed.exit_code == 0, refreshed.output
+    assert "not refreshed, left as it was" in refreshed.stdout
+    one = runner.invoke(app, ["refresh", str(pair.parent / "broken"), "--manifest", str(pair)])
+    assert one.exit_code == 0, one.output
+    aggregated = runner.invoke(app, ["aggregate", "--manifest", str(pair)])
+    assert aggregated.exit_code == 0, aggregated.output
+
+
+def test_the_command_line_reports_an_unregistered_broken_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = make_project(tmp_path, "loose")
+    _as_array(root)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    result = CliRunner().invoke(app, ["refresh", str(root)])
+    assert result.exit_code == 1
+    assert "left as it was" in result.stderr
+    assert _state(root).read_text("utf-8") == '["a", "b"]\n'
+
+
+def test_the_agent_overview_reads_past_a_broken_project(
+    pair: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _as_array(pair.parent / "broken")
+    monkeypatch.setattr(mcp_server, "_manifest_override", pair)
+
+    async def call() -> dict[str, Any]:
+        async with create_connected_server_and_client_session(mcp_server.server) as session:
+            result = await session.call_tool("overview", {})
+            assert not result.isError, result.content
+            payload: dict[str, Any] = json.loads(getattr(result.content[0], "text", ""))
+            return payload
+
+    overview = anyio.run(call)
+    assert [row["id"] for row in overview["works"]] == ["broken", "healthy"]
+
+
+def test_the_watch_regenerates_past_a_broken_project(pair: Path) -> None:
+    _as_array(pair.parent / "broken")
+    out = projections_dir(pair)
+    assert run_once(pair, out, None, 5.0, refresh=True)
+    status = json.loads((out / "status.json").read_text("utf-8"))
+    assert [row["id"] for row in status["works"]] == ["broken", "healthy"]
