@@ -176,6 +176,10 @@ def apply_edit(
     `expected_revision`, when given, is the SHA-256 of the file as the caller
     last saw it: a confirmation shown against one version of the file is
     refused once the file has changed.
+
+    A manifest inside a folder that it registers as read-only is never
+    replaced: not by an edit while the registration stands, including the
+    edit that would remove it, and not by an edit that would add it.
     """
     # Lock the directory: the manifest's inode changes at each atomic
     # replacement, and every writer, in any process, shares this lock.
@@ -183,14 +187,37 @@ def apply_edit(
         original = path.read_bytes()
         if expected_revision and hashlib.sha256(original).hexdigest() != expected_revision:
             raise ManifestEditError("The manifest changed. Open the confirmation again.")
-        doc = load_document(original.decode("utf-8"))
+        text = original.decode("utf-8")
+        _require_writable(_protection(text, path), path)
+        doc = load_document(text)
         change(doc)
         text = dump_document(doc)
         manifest = _validate(text, path)
+        _require_writable(manifest, path)
         if path.read_bytes() != original:
             raise ManifestEditError("The manifest changed while editing. Reload and try again.")
         write_atomically(path, text)
         return manifest
+
+
+def _protection(text: str, path: Path) -> KeisakuManifest | None:
+    """The manifest as it stands, for its read-only registrations; None when
+    it does not parse, in which case the edited result is checked alone."""
+    try:
+        return parse_manifest(text, path)
+    except ValueError:
+        return None
+
+
+def _require_writable(manifest: KeisakuManifest | None, path: Path) -> None:
+    """Refuse to replace a manifest that lies inside a folder `manifest`
+    registers as read-only."""
+    protected = manifest.read_only_source(path) if manifest is not None else None
+    if protected is not None:
+        raise ManifestEditError(
+            f"{protected.registered_id()} is read-only and this manifest is inside it: "
+            "keisaku never writes into its folder, so edit the manifest by hand"
+        )
 
 
 def _validate(text: str, path: Path) -> KeisakuManifest:
