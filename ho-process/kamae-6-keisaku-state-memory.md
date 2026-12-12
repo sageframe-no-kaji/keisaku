@@ -11,9 +11,9 @@ status: living
 The build's cross-session memory. Read first by every returning session. Hot and non-canonical: git, the ho documents, and the build record in Kamae 4 win on any disagreement.
 
 **STATE-SUMMARY**
-- **COMPLETED** — 2026-12-12. ho-04: the command line with `init`, `add` and `set`, the MCP server, the watch. Review pass 1 of ho-01 through ho-03 returned twelve findings; all repaired at `c2dccbe`. 938 tests, 99.89 percent coverage.
-- **NEXT** — ho-05, the dashboard.
-- **ACTION ITEMS / BLOCKS** — Review pass 2, the last, is running against `c2dccbe`. It does not block ho-05.
+- **COMPLETED** — 2026-12-12. ho-05, the dashboard and the chain reader, at `e803ab0`. Review pass 2 returned seven open items; all repaired at `5bbd440`. 1507 tests, 99.79 percent coverage.
+- **NEXT** — ho-05.1, the demo workspace, the screenshot script, and the layout fixes.
+- **ACTION ITEMS / BLOCKS** — The ho-01 through ho-03 review cycle stopped at its two-pass ceiling without a Pass. The second round of repairs is unreviewed and is carried by finding ID into the whole-system review at ho-07. The owner may instead authorize a third pass.
 - **PROJECT LIFECYCLE** — `dev`
 
 ## Sealed decisions
@@ -29,9 +29,15 @@ The build's cross-session memory. Read first by every returning session. Hot and
 - **ho-03** — 2026-12-12. Closed at `350b40d`. 647 tests, 99.85 percent coverage. Five privacy paths found and closed; listed in the ho document.
 - **ho-04** — 2026-12-12. Closed at `58c2e1d`. 832 tests, 99.89 percent coverage.
 - **Review repairs** — 2026-12-12. `58c2e1d..c2dccbe`, fourteen commits. 938 tests.
+- **ho-05** — 2026-12-12. Closed at `e803ab0`. 1226 tests, 99.76 percent coverage. Never opened in a browser by its builder; the orchestrating session did, and found layout defects: ho-05.1.
+- **Second review repairs** — 2026-12-12. `e803ab0..5bbd440`, ten commits. 1507 tests.
 
 ## Traps
 
+- The suite takes over two minutes; the pre-commit hook runs all of it on every commit.
+- One function, `live.answering_entries`, decides which project an id names. Every id-addressed read and write goes through it.
+- A state file that is not exactly what keisaku writes is preserved and reported, never rewritten.
+- The manifest editor refuses an edit that would lose a comment or touch a node shared through a YAML alias.
 - Every cold-source reader removes a state-summary block before deriving anything from the file. A new reader of project files must do the same.
 - Harvested addresses lose credentials, queries and fragments before they are stored. Addresses a person writes by hand are published as written.
 - A write by id is refused when two projects carry the id.
@@ -39,6 +45,5 @@ The build's cross-session memory. Read first by every returning session. Hot and
 - The feed carries `repo` only as an http(s) address without credentials. `full.json` keeps the remote as written.
 - `tags` and `tech_stack` are derived and public: a project marked public shows its dependency names even when its repository is private. Open for the review and the owner.
 - Persist records read from the state file, never records that have been through the live overlay: an overlaid record carries a derived headline that would be saved as authored. Pinned by a test in `tests/test_editorial.py`.
-- A project whose folder no longer exists cannot be removed through stop-tracking. To be fixed when the dashboard ports (ho-05).
 - This is a port. The source is a private repository that builders read and never link to, name, or copy fixtures from.
 - The local folder has a working name. It takes the name `keisaku` when ATM's instance is cut over.

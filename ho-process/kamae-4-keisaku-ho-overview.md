@@ -59,11 +59,17 @@ Done when `keisaku init`, `keisaku add`, `keisaku refresh`, and `keisaku status`
 
 Done when `keisaku serve` shows Projects in View and Edit, project detail, the desk, the families editor, and the chain pane for invented projects, and a manifest with no tag levels renders without empty controls.
 
+### ho-05.1 — Demo workspace and layout
+
+Inserted 2026-12-12. A script that builds a demo workspace of invented Ho projects, a script that photographs the dashboard from it, and the layout defects those photographs show. The README at ho-06 uses the same workspace and pictures.
+
+Done when the capture script writes every image and its width checks pass at phone and tablet widths.
+
 ## Phase 3 — For someone else
 
 ### ho-06 — First run and the documents
 
-`README.md` (Kamae 3) written for a Ho practitioner who has never seen keisaku. `APPROACH.md` drafted. `docs/architecture.md`. `examples/` with a manifest and two invented Ho projects a reader can run against. `LICENSE`. A continuous-integration workflow that runs the verification stack.
+`README.md` (Kamae 3) written for a Ho practitioner who has never seen keisaku, with screenshots of the real tool taken from the demo workspace (ATM, 2026-12-12: "make sure there is a really good readme with screenshots"). `APPROACH.md` drafted. `docs/architecture.md`. `examples/` with a manifest and two invented Ho projects a reader can run against. `LICENSE`. A continuous-integration workflow that runs the verification stack.
 
 Done when a fresh clone, following the README alone, reaches a dashboard of the example projects.
 
@@ -95,3 +101,5 @@ Appended at each ho close.
 - **ho-03 close — 2026-12-12.** The aggregate and the feed, at `350b40d`. 647 tests, 99.85 percent coverage. Phase 1 complete. Two boundary tests guard `public.json`, one driven by the classification itself. Independent review of ho-01 through ho-03 dispatched against this revision.
 - **ho-04 close — 2026-12-12.** Command line, agents, watch, at `58c2e1d`. 832 tests. First run works end to end from an empty folder.
 - **Review, ho-01 through ho-03 — 2026-12-12.** Pass 1 by a GPT-family reviewer at `350b40d`: Return, eleven must-fix findings and one documentation correction, two of them paths by which private text or credentials could reach the feed. All repaired at `c2dccbe`. Pass 2 dispatched.
+- **ho-05 close — 2026-12-12.** The dashboard, at `e803ab0`. 1226 tests. Reads are host-checked as well as writes; the script library ships in the package.
+- **Review, ho-01 through ho-03, pass 2 — 2026-12-12.** Return at `c2dccbe`: six findings resolved, six open in narrower form, one new. The cycle stopped at its ceiling. Second repairs at `5bbd440`, each with an invariant map, unreviewed and carried into ho-07's review.
