@@ -18,9 +18,10 @@ from pathlib import Path
 from ruamel.yaml.comments import CommentedMap
 
 from keisaku import manifest_edit
-from keisaku.aggregate import DriftReport, load_entry_records, stamp_entry
+from keisaku.aggregate import DriftReport
 from keisaku.manifest import KeisakuManifest, ProjectEntry, parse_manifest
 from keisaku.models import NarrativeEdge, WorkRecord
+from keisaku.status_projection import entry_members
 
 
 @dataclass(frozen=True)
@@ -34,13 +35,10 @@ class Registration:
 
 def _cold_members(entry: ProjectEntry, drift: DriftReport) -> list[WorkRecord]:
     """One entry's records read cold (identity and judgments, no hot layer),
-    or a bare row carrying its registered id when its folder holds no
+    or the pending row carrying its registered id when its folder holds no
     readable record yet, so a project registered but never refreshed can
     still be found and removed."""
-    records = [record for record, _ in load_entry_records(entry, drift)]
-    if records or not entry.root().exists():
-        return records
-    return [stamp_entry(entry, WorkRecord(id=entry.registered_id(), name=entry.root().name))]
+    return [record for record, _ in entry_members(entry, drift, live=False)]
 
 
 def stop_target(manifest: KeisakuManifest, work_id: str) -> Registration:

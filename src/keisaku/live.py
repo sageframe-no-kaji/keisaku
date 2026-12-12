@@ -13,13 +13,28 @@ record's gaps: `missing-state-file` flags an entry whose `.keisaku.json` is
 absent even while the live read serves its derived truth, because the flag
 says what a refresh should fix and the read says what is true right now.
 
-This module sits above both `refresh` (derivation) and `aggregate` (the
-readers), which keeps the import direction acyclic.
+`compose_live` returns the status projection's aggregate shape: the union
+plus `members`, the records that are the overview's rows. The overview and
+`status.json` share one membership and one row builder (`status_row`); only
+the feed differs, fully live here and hot over cold-persisted there.
+`compose_focused` is the fast path for one project.
+
+This module sits above `refresh` (derivation), `aggregate` (the readers and
+the pipeline), and `status_projection` (the membership), which keeps the
+import direction acyclic.
 """
 
 import json
 
-from keisaku.aggregate import DriftReport, RepoOrigin, load_entry_records, stamp_entry
+from keisaku.aggregate import (
+    Aggregate,
+    DriftReport,
+    RepoOrigin,
+    assemble,
+    load_entry_records,
+    load_overlaid_records,
+    stamp_entry,
+)
 from keisaku.ingest.closeout import load_state_block
 from keisaku.manifest import KeisakuManifest, ProjectEntry
 from keisaku.merge import merge
@@ -27,6 +42,7 @@ from keisaku.models import WorkRecord
 from keisaku.overlay import overlay_live
 from keisaku.refresh import derive_entry_record
 from keisaku.statefile import read_state_file, state_file_path
+from keisaku.status_projection import StatusAggregate, with_members
 
 
 def live_entry_records(entry: ProjectEntry, drift: DriftReport) -> list[tuple[WorkRecord, str]]:
@@ -78,3 +94,32 @@ def home_entry(manifest: KeisakuManifest, work_id: str) -> ProjectEntry | None:
             if record.id == work_id:
                 return entry
     return None
+
+
+def compose_live(manifest: KeisakuManifest) -> StatusAggregate:
+    """The full live read: every project derived fresh, then the view
+    pipeline over the union. `members` are the records in manifest order,
+    the status projection's membership."""
+    drift = DriftReport()
+    members = live_records(manifest, drift)
+    agg = assemble(manifest, members, drift)
+    return with_members(agg, [record for record, _ in members])
+
+
+def compose_focused(manifest: KeisakuManifest, work_id: str) -> Aggregate:
+    """The single-project fast path: derive the project's home entry live,
+    read every other project from disk, then the view pipeline over the
+    union. Sound because `relationships` is editorial: a sibling's state file
+    carries its declared edges exactly as a live derivation would, and the
+    siblings' derived fields are not what this call is for. An unknown id
+    degrades to the plain persisted compose; the caller reports the miss.
+    """
+    home = home_entry(manifest, work_id)
+    drift = DriftReport()
+    origins: list[tuple[WorkRecord, str]] = []
+    for entry in manifest.projects:
+        if home is not None and entry is home:
+            origins.extend(live_entry_records(entry, drift))
+        else:
+            origins.extend(load_overlaid_records(entry, drift))
+    return assemble(manifest, origins, drift)

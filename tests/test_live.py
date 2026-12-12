@@ -11,7 +11,13 @@ from keisaku.aggregate import (
     load_entry_records,
     load_overlaid_records,
 )
-from keisaku.live import home_entry, live_entry_records, live_records
+from keisaku.live import (
+    compose_focused,
+    compose_live,
+    home_entry,
+    live_entry_records,
+    live_records,
+)
 from keisaku.manifest import KeisakuManifest, ProjectEntry
 
 
@@ -177,3 +183,50 @@ def test_home_entry_finds_the_entry_whose_record_carries_the_id(tmp_path: Path) 
     assert home_entry(manifest, "alpha") is manifest.projects[0]
     assert home_entry(manifest, "gamma") is manifest.projects[2]  # derived, read-only
     assert home_entry(manifest, "nowhere") is None
+
+
+# ── the live compositions ────────────────────────────────────────────────────
+
+
+def test_compose_live_derives_every_project_and_keeps_the_membership(tmp_path: Path) -> None:
+    a = make_project(tmp_path, "alpha")
+    b = make_project(tmp_path, "beta")
+    write_state(a, {"id": "alpha", "name": "Alpha", "repo": "stale", "visibility": "public"})
+    before = snapshot(tmp_path)
+    agg = compose_live(_manifest(a, b, tmp_path / "ghost"))
+    assert [record.id for record in agg.members] == ["alpha", "beta"]
+    alpha = agg.members[0]
+    assert alpha.repo == "https://github.com/example/alpha"  # derived, not the file's
+    assert alpha.visibility == "public"  # the judgment rides
+    assert alpha.blocked is False and alpha.status_bucket == "in-development"  # composed
+    assert agg.drift.missing == ["missing-state-file: beta", f"missing-root: {tmp_path / 'ghost'}"]
+    assert snapshot(tmp_path) == before  # reads persist nothing
+
+
+def test_compose_focused_derives_the_home_and_reads_the_rest_from_disk(tmp_path: Path) -> None:
+    a = make_project(tmp_path, "alpha")
+    b = make_project(tmp_path, "beta")
+    write_state(a, {"id": "alpha", "name": "Alpha", "repo": "stale-a"})
+    write_state(
+        b,
+        {
+            "id": "beta",
+            "name": "Beta",
+            "repo": "stale-b",
+            "relationships": [{"target": "alpha", "type": "paired_with"}],
+        },
+    )
+    before = snapshot(tmp_path)
+    agg = compose_focused(_manifest(a, b), "alpha")
+    by_id = {record.id: record for record in agg.records}
+    assert by_id["alpha"].repo == "https://github.com/example/alpha"  # live
+    assert by_id["beta"].repo == "stale-b"  # from disk
+    assert [(e.source, e.target) for e in agg.edges] == [("beta", "alpha"), ("alpha", "beta")]
+    assert snapshot(tmp_path) == before
+
+
+def test_compose_focused_on_an_unknown_id_is_the_persisted_compose(tmp_path: Path) -> None:
+    a = make_project(tmp_path, "alpha")
+    write_state(a, {"id": "alpha", "name": "Alpha", "repo": "stale-a"})
+    (record,) = compose_focused(_manifest(a), "nowhere").records
+    assert record.repo == "stale-a"
