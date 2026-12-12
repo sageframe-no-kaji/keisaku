@@ -35,6 +35,7 @@ The envelope:
 | `generated_at` | When this emit composed: local time, ISO 8601 to the second. |
 | `works` | One row per member, in manifest order. |
 | `drift` | The full drift report: `missing`, `stale`, `contract_flags`, `levels`, `graph`, each a list of greppable strings. |
+| `chains` | Each project's Kamae chain, keyed by id (below). |
 
 Each row has **twenty-one keys, always present, in this order**. Nulls are allowed, so a consumer never has to probe for a key.
 
@@ -69,6 +70,21 @@ A leading date is read on the mark-stripped line, so `*2026-11-14, one long sess
 ### Companions
 
 A companion is a site that sells, demos, or explains another project (or a family). Its manifest entry declares `companion_of` and `role`, and nothing else about the relation is stored. A companion keeps its own row, with its own state-summary block, stage, staleness, and headline. In `full.json` and `public.json` compose places its primary link on the parent's `links` (or the family's), never in the parent's state file.
+
+## The chains
+
+The dashboard's chain pane reads a project's process folder: `ho-process-private/` when the project keeps one, else `ho-process/`. Each entry of `chains` holds:
+
+| Key | Meaning |
+|---|---|
+| `docs` | The Kamae documents, `K1`, `K2`, `K3` (the README), `K4`, `K6`, each a path relative to the project's folder, or null when not found or when more than one file matches. |
+| `hos` | Every ho the overview plans or a ho document describes, in address order: `id`, `title`, `status`, `path` (its document), `plan` (the overview that plans it), `commit`, `phase`, and `tasks` (each `n`, `title`, `path`, and `inside`, true when the task is specified inside the ho document rather than in its own file). |
+| `process` | The process folder, relative to the project's folder. |
+| `roadmap_known` | True when the overview lists its hos in a structured `roadmap:` that read cleanly. |
+| `source_known` | True when the process folder was found and read. |
+| `issues` | What could not be read, one sentence each. |
+
+Every path is relative; the projection never names a folder on the machine. A project whose id more than one manifest entry carries has no chain. Text from a state-summary block never becomes part of a chain: every document loses its blocks before anything is read from it.
 
 ## Writing it
 

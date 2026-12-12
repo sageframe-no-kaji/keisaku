@@ -74,7 +74,7 @@ def test_membership_is_every_manifest_entry_visibility_ignored(tmp_path: Path) -
     envelope = status_envelope(agg, TODAY)
     assert [row["id"] for row in envelope["works"]] == ["alpha", "beta"]
     assert [row["visibility"] for row in envelope["works"]] == ["public", "private"]
-    assert list(envelope) == ["keisaku", "generated_at", "works", "drift"]
+    assert list(envelope) == ["keisaku", "generated_at", "works", "drift", "chains"]
     assert envelope["keisaku"] == SPEC_VERSION
     assert set(envelope["drift"]) == {"missing", "stale", "contract_flags", "levels", "graph"}
 

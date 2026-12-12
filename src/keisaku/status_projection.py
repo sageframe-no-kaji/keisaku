@@ -18,11 +18,17 @@ the ledger.
 **Membership.** Every manifest project, in manifest order, visibility
 ignored: privacy is a verdict about the feed, not about existence. A
 companion keeps its own row.
+
+**Chains.** Beside the rows, the envelope carries each project's Kamae chain
+inventory (`chain.read_chain`): relative paths, ho titles and statuses, for
+the dashboard's chain pane. The project folders themselves (`chain_roots`)
+stay in memory for the local dashboard and are never written out.
 """
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 from keisaku.aggregate import (
@@ -36,6 +42,7 @@ from keisaku.aggregate import (
     load_overlaid_records,
     stamp_entry,
 )
+from keisaku.chain import read_chain
 from keisaku.headline import derive_last_date, derive_last_headline
 from keisaku.ingest.closeout import load_state_block
 from keisaku.levels import classify
@@ -73,9 +80,13 @@ STATUS_FIELDS = (
 @dataclass
 class StatusAggregate(Aggregate):
     """The composed union plus `members`: the records that are the
-    projection's rows, in manifest order."""
+    projection's rows, in manifest order. `chains` holds each project's
+    chain inventory by id; `chain_roots` holds the folder each was read
+    from, for the local dashboard only."""
 
     members: list[WorkRecord] = field(default_factory=list)
+    chains: dict[str, dict[str, Any]] = field(default_factory=dict)
+    chain_roots: dict[str, Path] = field(default_factory=dict)
 
 
 def with_members(agg: Aggregate, members: list[WorkRecord]) -> StatusAggregate:
@@ -145,15 +156,55 @@ def pending_registration(manifest: KeisakuManifest, work_id: str) -> PendingReco
     return None
 
 
+def _unambiguous(registrations: list[tuple[str, ProjectEntry]]) -> dict[str, ProjectEntry]:
+    """Id to entry, for the ids exactly one entry carries. A chain is read
+    only where the id names one folder; a shared id names none."""
+    sources: dict[str, ProjectEntry] = {}
+    repeated: set[str] = set()
+    for work_id, entry in registrations:
+        if work_id in sources:
+            repeated.add(work_id)
+        sources[work_id] = entry
+    return {key: entry for key, entry in sources.items() if key not in repeated}
+
+
+def chain_source_entries(manifest: KeisakuManifest) -> dict[str, ProjectEntry]:
+    """Each project id with the one manifest entry that carries it, read cold
+    with the same membership as the rows. Ids carried by several entries are
+    left out."""
+    drift = DriftReport()  # the callers report nothing from here
+    return _unambiguous(
+        [
+            (record.id, entry)
+            for entry in manifest.projects
+            for record, _ in entry_members(entry, drift, live=False)
+        ]
+    )
+
+
+def chain_source_root(manifest: KeisakuManifest, work_id: str) -> Path | None:
+    """The folder a project's chain is read from, when one entry carries it."""
+    entry = chain_source_entries(manifest).get(work_id)
+    return entry.root() if entry else None
+
+
 def compose_status(manifest: KeisakuManifest) -> StatusAggregate:
     """The overlay feed: every entry hot-live over cold-persisted, then the
-    one view pipeline (`assemble`) over the union."""
+    one view pipeline (`assemble`) over the union, then each project's
+    chain."""
     drift = DriftReport()
     members: list[tuple[WorkRecord, str]] = []
+    registrations: list[tuple[str, ProjectEntry]] = []
     for entry in manifest.projects:
-        members.extend(entry_members(entry, drift))
+        rows = entry_members(entry, drift)
+        members.extend(rows)
+        registrations.extend((record.id, entry) for record, _ in rows)
     agg = assemble(manifest, members, drift)
-    return with_members(agg, [record for record, _ in members])
+    status = with_members(agg, [record for record, _ in members])
+    for work_id, entry in _unambiguous(registrations).items():
+        status.chains[work_id] = read_chain(entry)
+        status.chain_roots[work_id] = entry.root()
+    return status
 
 
 def family_names(agg: Aggregate) -> dict[str, str]:
@@ -207,7 +258,8 @@ def needs_me_order(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def status_envelope(agg: StatusAggregate, today: date | None = None) -> dict[str, Any]:
     """The emitted shape: `keisaku` (the spec version), `generated_at`,
-    `works` (the members' rows), and `drift` (the full ledger). `today` is
+    `works` (the members' rows), `drift` (the full ledger), and `chains`
+    (each project's chain inventory, relative paths only). `today` is
     injectable so `age_days` is testable; the default is the real date."""
     today = today or date.today()
     names = family_names(agg)
@@ -216,4 +268,5 @@ def status_envelope(agg: StatusAggregate, today: date | None = None) -> dict[str
         "generated_at": agg.generated_at,
         "works": [status_row(record, today, names) for record in agg.members],
         "drift": agg.drift.dump(),
+        "chains": agg.chains,
     }
