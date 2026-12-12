@@ -91,6 +91,11 @@ def test_the_rule_on_text(written: str, kept: str) -> None:
         # A label holding an address with a query: the label is nothing
         # once that address goes, so no link is derived.
         (f"Live: [https://demo.example/?k={SECRET}](https://demo.example/)", []),
+        # The link pattern reads a destination past a `]`, where the text
+        # rule ends an address; the destination is checked again whole.
+        (f"Live: [demo](https://demo.example/a]?k={SECRET})", []),
+        ("Live: [demo](https://demo.example]x/)", []),  # cannot be read as an address
+        ("Live: [demo](https:///no-host)", []),
         # An ordinary marked link is unchanged.
         (
             "Live: [demo](https://demo.example/x)",
