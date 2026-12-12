@@ -7,11 +7,13 @@ survive did, in the same order.
 
 import hashlib
 import re
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
+from conftest import write_state
 from keisaku import manifest_edit as me
 from keisaku.manifest import FamilyEntry, load_manifest
 
@@ -644,3 +646,88 @@ def test_delete_a_hand_written_family_with_no_members_key(tmp_path: Path) -> Non
     assert path.read_text(encoding="utf-8") == (
         "families:\n  - id: a\n    name: A\n    closeness: suite\n    members: [x]\n# after all\n"
     )
+
+
+# ── the companion keys on a project entry ────────────────────────────────────
+
+
+def _companion_manifest(tmp_path: Path) -> Path:
+    """A commented manifest over three projects with state files: `site`
+    will sell `app`; `about` explains the family `fam`."""
+    for name in ("app", "site", "about"):
+        root = tmp_path / name
+        root.mkdir()
+        write_state(root, {"id": name, "name": name.title()})
+    path = tmp_path / "keisaku.yaml"
+    path.write_text(
+        """\
+version: 1
+projects:
+  # ── apps ──
+  - path: app   # the app
+  - path: site   # its site
+    id: site
+    # a line under site
+  - path: about
+    companion_of: family:fam   # explains the family
+    role: informational
+    companion_url: https://about.example
+# families follow
+families:
+  - id: fam
+    name: Fam
+    members: [app]
+""",
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_set_companion_adds_the_two_keys_and_keeps_every_comment(tmp_path: Path) -> None:
+    path = _companion_manifest(tmp_path)
+    before = comments(path.read_text(encoding="utf-8"))
+    result = me.set_companion(path, "site", "app", "sales")
+    entry = next(e for e in result.projects if e.path.name == "site")
+    assert (entry.companion_of, entry.role, entry.id) == ("app", "sales", "site")
+    text = path.read_text(encoding="utf-8")
+    assert comments(text) == before
+    assert text.index("id: site") < text.index("companion_of: app") < text.index("# a line")
+    assert "  - path: site   # its site\n" in text  # the path is never touched
+
+
+def test_set_companion_on_an_entry_with_no_id_appends(tmp_path: Path) -> None:
+    path = _companion_manifest(tmp_path)
+    me.set_companion(path, "app", "family:fam", "demo")
+    text = path.read_text(encoding="utf-8")
+    assert "  - path: app   # the app\n    companion_of: family:fam\n    role: demo\n" in text
+
+
+def test_set_companion_role_and_clear_companion(tmp_path: Path) -> None:
+    path = _companion_manifest(tmp_path)
+    before = comments(path.read_text(encoding="utf-8"))
+    result = me.set_companion_role(path, "about", "sales")
+    assert next(e for e in result.projects if e.path.name == "about").role == "sales"
+    assert comments(path.read_text(encoding="utf-8")) == before
+    result = me.clear_companion(path, "about")
+    about = next(e for e in result.projects if e.path.name == "about")
+    assert (about.companion_of, about.role, about.companion_url) == (None, None, None)
+    # The end-of-line comment rides its line; every other comment stays.
+    assert comments(path.read_text(encoding="utf-8")) == without(before, "# explains the family")
+
+
+def test_companion_edits_refuse_and_leave_the_file_byte_identical(tmp_path: Path) -> None:
+    path = _companion_manifest(tmp_path)
+    original = path.read_bytes()
+    refusals: list[tuple[Callable[[], object], str]] = [
+        (lambda: me.set_companion(path, "ghost", "app", "sales"), "not a project"),
+        (lambda: me.set_companion(path, "site", "app", "production"), "role must be one of"),
+        (lambda: me.set_companion_role(path, "site", "live"), "not a companion"),
+        (lambda: me.set_companion_role(path, "about", "marketing"), "role must be one of"),
+        (lambda: me.clear_companion(path, "app"), "not a companion"),
+        (lambda: me.set_companion(path, "site", "family:nope", "sales"), "does not declare"),
+        (lambda: me.set_companion(path, "site", "Not Kebab", "sales"), "must be a project id"),
+    ]
+    for call, message in refusals:
+        with pytest.raises(me.ManifestEditError, match=message):
+            call()
+        assert path.read_bytes() == original

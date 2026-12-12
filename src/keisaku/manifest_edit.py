@@ -32,6 +32,7 @@ from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.error import CommentMark, YAMLError
 from ruamel.yaml.tokens import CommentToken
 
+from keisaku.live import home_entry
 from keisaku.manifest import (
     KEBAB,
     MANIFEST_VERSION,
@@ -39,6 +40,7 @@ from keisaku.manifest import (
     ProjectEntry,
     parse_manifest,
 )
+from keisaku.models import ROLES
 from keisaku.statefile import state_edit, write_atomically
 
 # The file's own layout: two-space maps, `  - ` sequences, and no re-wrapping
@@ -549,6 +551,77 @@ def delete_family(path: Path, family_id: str) -> KeisakuManifest:
         _close_gap(doc, "families", index, trailing)
 
     return apply_edit(path, change)
+
+
+# ── the companion keys on a project entry ────────────────────────────────────
+
+
+def _project_item(doc: CommentedMap, manifest: KeisakuManifest, work_id: str) -> CommentedMap:
+    """The `projects:` item whose record carries `work_id`, found by the
+    project's id the way every write finds its home (`live.home_entry`), and
+    matched to the YAML by its declared path."""
+    entry = home_entry(manifest, work_id)
+    if entry is None:
+        raise ManifestEditError(f"{work_id!r} is not a project in the manifest")
+    # The entry came from this very document, so its item is there.
+    return next(  # type: ignore[no-any-return]  # ruamel's map values are Any
+        item for item in doc["projects"] if Path(str(item.get("path"))) == entry.path
+    )
+
+
+def _check_role(role: str) -> str:
+    if role not in ROLES:
+        raise ManifestEditError(f"role must be one of {', '.join(ROLES)}")
+    return role
+
+
+def _edit_project(
+    path: Path, work_id: str, change: Callable[[CommentedMap], None]
+) -> KeisakuManifest:
+    def apply(doc: CommentedMap) -> None:
+        change(_project_item(doc, _validate(dump_document(doc), path), work_id))
+
+    return apply_edit(path, apply)
+
+
+def set_companion(path: Path, work_id: str, target: str, role: str) -> KeisakuManifest:
+    """Make a project a companion of `target` (a project id or
+    `family:<id>`) with `role`. Changes those two keys on that one project
+    entry and nothing else."""
+    _check_role(role)
+
+    def change(item: CommentedMap) -> None:
+        _set_key(item, "companion_of", target.strip(), after="id")
+        _set_key(item, "role", role, after="companion_of")
+
+    return _edit_project(path, work_id, change)
+
+
+def clear_companion(path: Path, work_id: str) -> KeisakuManifest:
+    """The project is no longer a companion: its companion keys go."""
+
+    def change(item: CommentedMap) -> None:
+        if "companion_of" not in item:
+            raise ManifestEditError(f"{work_id} is not a companion")
+        if "companion_url" in item:
+            _remove_key(item, "companion_url")
+        for key in ("companion_of", "role"):  # the manifest holds both or neither
+            _remove_key(item, key)
+
+    return _edit_project(path, work_id, change)
+
+
+def set_companion_role(path: Path, work_id: str, role: str) -> KeisakuManifest:
+    """Change a companion's role: what the link it puts on its parent says
+    it is."""
+    _check_role(role)
+
+    def change(item: CommentedMap) -> None:
+        if "companion_of" not in item:
+            raise ManifestEditError(f"{work_id} is not a companion — set companion_of first")
+        item["role"] = role
+
+    return _edit_project(path, work_id, change)
 
 
 # ── the vocabularies ─────────────────────────────────────────────────────────
