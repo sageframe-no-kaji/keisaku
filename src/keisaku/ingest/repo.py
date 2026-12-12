@@ -15,6 +15,7 @@ import tomllib
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
+from keisaku.ingest.addresses import without_secret_addresses
 from keisaku.ingest.closeout import without_state_summary
 from keisaku.models import Link
 
@@ -36,11 +37,12 @@ def kebab(name: str) -> str:
 
 def _read_text(path: Path) -> str | None:
     """A cold source's text, or None when absent, unreadable, or not UTF-8:
-    sources degrade, never raise. Any state-summary block in it is taken out first:
-    the block is private wherever it is kept, and every field this ingest
-    derives is public."""
+    sources degrade, never raise. Every field this ingest derives is public,
+    so two things are taken out first: any state-summary block, which is
+    private wherever it is kept, and any address with credentials
+    (`without_secret_addresses`)."""
     try:
-        return without_state_summary(path.read_text(encoding="utf-8"))
+        return without_secret_addresses(without_state_summary(path.read_text(encoding="utf-8")))
     except (OSError, UnicodeDecodeError):
         return None
 
@@ -252,8 +254,13 @@ def _package_json_deps(repo_root: Path) -> list[str] | None:
         return None
     if not isinstance(data, dict):
         return []  # valid JSON of the wrong shape declares nothing readable
-    deps = data.get("dependencies", {})
-    return list(deps) if isinstance(deps, dict) else []
+    return _named(data.get("dependencies", {}))
+
+
+def _named(deps: object) -> list[str]:
+    """A dependency table's names, in declared order. A name left empty
+    (an address dropped from it) names nothing."""
+    return [name for name in deps if name] if isinstance(deps, dict) else []
 
 
 def _cargo_deps(repo_root: Path) -> list[str] | None:
@@ -264,8 +271,7 @@ def _cargo_deps(repo_root: Path) -> list[str] | None:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError:
         return None
-    deps = data.get("dependencies", {})
-    return list(deps) if isinstance(deps, dict) else []
+    return _named(data.get("dependencies", {}))
 
 
 def _swift_manifest(repo_root: Path) -> list[str] | None:
@@ -319,11 +325,14 @@ _BADGE_HOSTS = re.compile(r"shields\.io|badge", re.IGNORECASE)
 
 def _public_link_url(url: str) -> str | None:
     """A README link's address as a derived link may carry it, or None when
-    it cannot be carried. User information is credentials by definition, so
-    it is dropped and the host and path kept. A query, or a fragment shaped
-    like one (`#access_token=...`), cannot be told apart from a key, so a
-    link that carries one is not derived at all: the operator can still
-    author it as a judgment.
+    it cannot be carried. The README's text has already lost every address
+    with credentials (`without_secret_addresses`); this applies the same
+    rule to the destination as the link pattern reads it, which can run
+    past where that rule ends an address (a `]` inside it). User
+    information is dropped and the host and path kept. A query, or a
+    fragment shaped like one (`#access_token=...`), cannot be told apart
+    from a key, so a link that carries one is not derived at all: the
+    operator can still author it as a judgment.
     """
     try:
         parts = urlsplit(url)
@@ -338,8 +347,11 @@ def _public_link_url(url: str) -> str | None:
 def _links(repo_root: Path) -> list[Link]:
     """Marker-gated README links, in README order, the first canonical. Bare
     URLs, documentation links, and badges derive nothing: a wrong link in a
-    public feed is worse than an absent one. Each address passes through
-    `_public_link_url` before it is kept.
+    public feed is worse than an absent one. The label and the destination
+    come from README text that has lost every address with credentials, so
+    a label that shows an address shows it clean, and a label that was only
+    an address with a query is empty and derives no link. Each destination
+    then passes through `_public_link_url` before it is kept.
     """
     readme = _read_text(repo_root / "README.md")
     if readme is None:

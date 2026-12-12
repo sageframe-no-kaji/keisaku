@@ -14,6 +14,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from keisaku.ingest.addresses import without_secret_addresses
 from keisaku.ingest.closeout import without_state_summary
 
 DESCRIPTION_RELPATH = Path("metadata/description.md")
@@ -56,8 +57,9 @@ def _paragraphs(body: str) -> list[str]:
 
 def parse_description(entry_root: Path) -> DescriptionParse:
     """Parse a project root's `metadata/description.md` (D1). Frontmatter is
-    tolerated and consumed for nothing (D2), and a state-summary block is
-    never description (D3).
+    tolerated and consumed for nothing (D2), a state-summary block is never
+    description (D3), and an address with credentials loses them or is
+    dropped (`without_secret_addresses`), as in every harvested text.
     """
     path = entry_root / DESCRIPTION_RELPATH
     if not path.exists():
@@ -66,7 +68,7 @@ def parse_description(entry_root: Path) -> DescriptionParse:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return DescriptionParse(source=path, issues=["description-unreadable"])
-    body = without_state_summary(_FRONTMATTER.sub("", text, count=1))
+    body = without_secret_addresses(without_state_summary(_FRONTMATTER.sub("", text, count=1)))
     paragraphs = _paragraphs(body)
     if not paragraphs:
         return DescriptionParse(source=path, issues=["description-empty"])
