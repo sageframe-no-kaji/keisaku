@@ -69,7 +69,7 @@ def test_the_full_shape_loads(tmp_path: Path) -> None:
     manifest = _load(
         tmp_path,
         "projects:\n  - path: /p/lantern\n"
-        "labels:\n  door: Section\n  family: Range\n  lead: Peak\n"
+        "labels:\n  door: Section\n  family: Range\n  lead: Anchor\n"
         "families:\n"
         "  - id: lights\n    name: Lights\n    closeness: kin\n    lead: lantern\n"
         "    members: [lantern, beacon]\n    attached: [wick]\n"
@@ -77,7 +77,7 @@ def test_the_full_shape_loads(tmp_path: Path) -> None:
         "types:\n  instrument: Instrument\n"
         "themes:\n  light: {label: Light, description: On seeing.}\n  dark: {label: Dark}\n",
     )
-    assert manifest.labels == {"door": "Section", "family": "Range", "lead": "Peak"}
+    assert manifest.labels == {"door": "Section", "family": "Range", "lead": "Anchor"}
     (family,) = manifest.families
     assert family.closeness == "kin"
     assert manifest.types == {"instrument": "Instrument"}
@@ -101,8 +101,8 @@ def test_unparseable_yaml_is_a_configuration_error(tmp_path: Path) -> None:
     [
         "projects:\n  - path: /a\n    shiny: true\n",
         "shiny: true\n",
-        "families:\n  - {id: f, name: F, peak: a, members: [a]}\n",
-        "families:\n  - {id: f, name: F, sub_peaks: [a]}\n",
+        "families:\n  - {id: f, name: F, chief: a, members: [a]}\n",
+        "families:\n  - {id: f, name: F, satellites: [a]}\n",
         "projects:\n  - path: /a\n    work_id: a\n",
     ],
 )
