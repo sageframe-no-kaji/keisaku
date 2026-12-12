@@ -93,7 +93,7 @@ files = ["src", "tests"]
 plugins = ["pydantic.mypy"]
 # The pre-commit mypy hook runs in an isolated env where the keisaku package
 # isn't installed; mypy_path lets a tests-only commit still resolve imports.
-# tests/ rides along so cross-test helper imports (test_live's repo builders,
+# tests/ rides along so cross-test helper imports
 # resolve the same way pytest's rootdir insertion resolves them.
 mypy_path = "src:tests"
 explicit_package_bases = true
