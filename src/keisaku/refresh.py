@@ -1,14 +1,18 @@
-"""Deriving one project's record from its own documents.
+"""The refresh loop: derive, parse, merge, write.
 
 `derive_record` runs the three harvesters over a project root and assembles
 the fully derived record: cold facts, the descriptions, and the live hot
-layer, with every override-class default recorded. The refresh loop that
-merges this with the state file on disk and writes it back is built on top.
+layer, with every override-class default recorded. `refresh_repo` merges that
+with the state file on disk and, when asked, writes it back. `refresh_all`
+walks the manifest and does so for every writable project.
 
 The derived record carries the live hot layer (`state`) in memory; the state
-file never does. What a refresh persists is cold facts and judgments.
+file never does. What a refresh persists is cold facts and judgments. A
+`read_only` project is derived and never written.
 """
 
+from contextlib import nullcontext
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -16,7 +20,16 @@ from typing import Any
 from keisaku.ingest.closeout import load_state_block
 from keisaku.ingest.description import parse_description
 from keisaku.ingest.repo import derive_repo_fields
+from keisaku.manifest import KeisakuManifest, ProjectEntry
+from keisaku.merge import merge, merge_record
 from keisaku.models import SPEC_VERSION, KeisakuProvenance, Link, WorkRecord
+from keisaku.statefile import (
+    read_state_file,
+    state_edit,
+    state_file_path,
+    write_state_file,
+    write_state_file_if_changed,
+)
 
 # Package manifests in the order the `manifest` source is reported.
 _MANIFEST_FILES = (
@@ -108,3 +121,135 @@ def _as_list(value: object) -> list[object]:
 
 def _opt_str(value: object) -> str | None:
     return value if isinstance(value, str) else None
+
+
+def derive_entry_record(entry: ProjectEntry, root: Path | None = None) -> WorkRecord:
+    """The derived record for a manifest entry: `derive_record` at the
+    entry's root (or `root`, when the caller has already resolved it), with
+    the entry's declared `id` seated the way a judgment is, so the derived
+    id stays recorded beside it."""
+    derived = derive_record(root or entry.root(), entry.contract_path)
+    if entry.id is not None:
+        derived = merge_record({"id": entry.id}, derived)
+    return derived
+
+
+def resolve_repo_root(start: Path) -> Path:
+    """Walk up from `start` to the nearest folder containing `.git`; else `start`."""
+    start = start.resolve()
+    for candidate in (start, *start.parents):
+        if (candidate / ".git").exists():
+            return candidate
+    return start
+
+
+def refresh_repo(
+    repo_root: Path, *, write: bool, contract_path: Path | None = None
+) -> list[WorkRecord]:
+    """Derive and merge one project's records; persist only when `write` is
+    set. With `write` unset this is a pure read: the merge sees the state
+    file's judgments, and nothing on disk changes."""
+    path = state_file_path(repo_root)
+    derived = derive_record(repo_root, contract_path)
+    with state_edit(path) if write else nullcontext():
+        existing = read_state_file(path)
+        merged = merge(existing, [derived])
+        if write:
+            write_state_file(path, merged)
+    return merged
+
+
+def run_refresh(repo_root: Path) -> list[WorkRecord]:
+    """Regenerate `repo_root`'s `.keisaku.json` under the merge discipline.
+    Returns the merged records as derived, the live hot layer included,
+    which a read-back of the file would not carry.
+    """
+    return refresh_repo(repo_root, write=True)
+
+
+@dataclass
+class RefreshReport:
+    """What `refresh_all` did: the state files it wrote, the entries that
+    failed (path, reason) and were left as they were, the roots skipped
+    because no git repository resolves for them, and the read-only roots it
+    did not write into."""
+
+    written: list[Path] = field(default_factory=list)
+    failed: list[tuple[Path, str]] = field(default_factory=list)
+    no_git: list[Path] = field(default_factory=list)
+    read_only: list[Path] = field(default_factory=list)
+
+
+# The git-derived dates: a derivation that finds nothing must never null a
+# date the state file already knows.
+_GIT_DATES = ("created", "last_updated")
+
+
+def _keep_known_git_dates(
+    merged: list[WorkRecord], prior: dict[str, Any] | None, *, history_found: bool
+) -> list[WorkRecord]:
+    """The derived record (`merged[0]`) with any null git date restored from
+    the same-id record on disk, when the walk found no history.
+
+    When the walk did find history (`created` derived), a null
+    `last_updated` is the truth: `last_updated` skips bookkeeping commits, so
+    it is null when only bookkeeping ever landed, and restoring a known date
+    would pin a bookkeeping date forever. `history_found` is read off the
+    derivation, before the merge; an authored `created` is an override and
+    survives the merge regardless.
+    """
+    first, rest = merged[0], merged[1:]
+    match = next(
+        (w for w in (prior or {}).get("works") or [] if w.get("id") == first.id),
+        None,
+    )
+    if match is not None and not history_found:
+        kept = {
+            name: match[name]
+            for name in _GIT_DATES
+            if getattr(first, name) is None and match.get(name)
+        }
+        if kept:
+            first = first.model_copy(update=kept)
+    return [first, *rest]
+
+
+def refresh_all(manifest: KeisakuManifest) -> RefreshReport:
+    """Re-derive every writable manifest project from its own files and write
+    each one's `.keisaku.json`, only where the content changed
+    (`generated_at` aside). A declared `id` is seated, so a project with no
+    state file yet gets its declared id.
+
+    Guarded per entry: a read-only project, or one whose state file would
+    land inside a read-only project's folder, is skipped and reported; a
+    missing root is skipped; a root with no git repository is skipped and
+    reported, because its derivation would null the persisted git facts; a
+    null git date never overwrites a known one; and an entry that raises (an
+    unreadable state file, a broken source) is reported and left untouched
+    while the rest refresh.
+    """
+    report = RefreshReport()
+    for entry in manifest.projects:
+        root = entry.root()
+        if entry.read_only or manifest.read_only_source(state_file_path(root)) is not None:
+            report.read_only.append(root)
+            continue
+        if not root.is_dir():
+            continue
+        root = root.resolve()
+        if not (resolve_repo_root(root) / ".git").exists():
+            report.no_git.append(root)
+            continue
+        path = state_file_path(root)
+        try:
+            derived = derive_entry_record(entry, root)
+            with state_edit(path):
+                prior = read_state_file(path)
+                merged = _keep_known_git_dates(
+                    merge(prior, [derived]), prior, history_found=derived.created is not None
+                )
+                if write_state_file_if_changed(path, merged):
+                    report.written.append(path)
+        except (ValueError, OSError) as exc:  # JSONDecodeError and ValidationError included
+            report.failed.append((path, f"{type(exc).__name__}: {exc}"))
+    return report

@@ -13,10 +13,12 @@ fails the run if the caller's index changes anyway.
 """
 
 import hashlib
+import json
 import os
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -92,6 +94,53 @@ def commit_at(root: Path, when: str, *paths: str) -> None:
     env = {**os.environ, "GIT_COMMITTER_DATE": when, "GIT_AUTHOR_DATE": when}
     git(root, "add", *paths, env=env)
     git(root, "commit", "-m", f"touch {' '.join(paths)}", env=env)
+
+
+_PROJECT_K6 = """---
+kamae: 6
+---
+
+# {name} — State Memory
+
+**STATE-SUMMARY**
+- **COMPLETED** — fixture work.
+- **NEXT** — more fixture work.
+- **ACTION ITEMS / BLOCKS** — none blocking.
+- **PROJECT LIFECYCLE** — dev.
+"""
+
+
+def make_project(base: Path, name: str) -> Path:
+    """A minimal derivable Ho project under `base`: a README heading, a
+    Kamae 6 block, a remote, and one commit."""
+    root = base / name
+    root.mkdir(parents=True)
+    (root / "README.md").write_text(f"# {name.title()}\n\nA test project.\n", encoding="utf-8")
+    (root / "ho-process").mkdir()
+    (root / "ho-process" / f"kamae-6-{name}-state-memory.md").write_text(
+        _PROJECT_K6.format(name=name), encoding="utf-8"
+    )
+    git(root, "init")
+    git(root, "remote", "add", "origin", f"git@github.com:example/{name}.git")
+    git(root, "add", ".")
+    git(root, "commit", "-m", "fixture")
+    return root
+
+
+def write_state(root: Path, *works: dict[str, Any]) -> Path:
+    """Plant a state file at `root` holding `works` as written."""
+    path = root / ".keisaku.json"
+    path.write_text(json.dumps({"keisaku": 1, "works": list(works)}, indent=2) + "\n", "utf-8")
+    return path
+
+
+def snapshot(root: Path) -> dict[str, bytes]:
+    """Every file under `root`, by relative path, with its bytes."""
+    return {
+        str(path.relative_to(root)): path.read_bytes()
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
 
 
 @pytest.fixture
