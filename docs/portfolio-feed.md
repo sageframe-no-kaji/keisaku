@@ -13,7 +13,11 @@ Keisaku writes three projections beside the manifest, in `aggregate/`: `full.jso
 
 ## What never appears
 
-The feed is built by keeping, not by removing: only what the record schema classifies as public-face is serialised at all. So the following never appear in `public.json`, in any key or as a substring of any value:
+The feed is built by keeping, not by removing. Three rules carry the guarantee: **membership** (a work is in the feed only when the rules below admit it), **field ownership** (only fields the record schema classifies as public-face are serialised at all, so a private field's value is never written), and **source flow** (no public field takes its value from a private source: the state-summary block's text, a private judgment, keisaku's provenance). So nothing from the projects, fields and sources below is carried into `public.json`, apart from three deliberate, coarse crossings: `status_bucket` reads the stage, `in_production` defaults from `usage`, and a companion's link on its parent carries the companion's role.
+
+The guarantee is about where a value comes from, not about which words appear. Public fields carry text the operator writes (a hero line, the descriptions, `relationships` notes, `extra`, which keisaku carries as written). Such a string can share words with private text without having been derived from it, and keisaku does not search the feed for them: what the operator writes into a public field is published.
+
+What is never carried:
 
 - **A project that is not public.** A project enters the feed only when its `visibility` judgment says `public`. A project nobody has judged is private. A read-only project carries no judgments, so it is always private.
 - **A companion as a work.** A companion (a site that sells, demos, or explains another project or a family) never appears as a work of its own. Its link appears, on its parent or on its family.
