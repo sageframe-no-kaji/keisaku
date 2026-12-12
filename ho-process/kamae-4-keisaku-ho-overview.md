@@ -92,3 +92,4 @@ Appended at each ho close.
 - **ho-00 close — 2026-12-12.** Repository scaffolded at a local working folder; no remote. Seed sealed on ATM's ratification. System design and this overview authored by the build agent under his standing go.
 - **ho-01 close — 2026-12-12.** The record and the harvesters, at `a882883`. 275 tests, 100 percent coverage. The field table is welded by a classification test.
 - **ho-02 close — 2026-12-12.** The manifest and the refresh loop, at `136aa99`. 484 tests, 99.8 percent coverage. A read-only project is never written; one write path for judgments.
+- **ho-03 close — 2026-12-12.** The aggregate and the feed, at `350b40d`. 647 tests, 99.85 percent coverage. Phase 1 complete. Two boundary tests guard `public.json`, one driven by the classification itself. Independent review of ho-01 through ho-03 dispatched against this revision.
