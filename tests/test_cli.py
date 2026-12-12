@@ -43,7 +43,7 @@ def _manifest(folder: Path, *entries: str) -> Path:
 
 # ── help ─────────────────────────────────────────────────────────────────────
 
-_COMMANDS = ("init", "add", "refresh", "status", "aggregate", "set", "mcp", "serve")
+_COMMANDS = ("init", "add", "refresh", "status", "aggregate", "set", "mcp", "watch", "serve")
 
 
 def test_bare_invocation_shows_the_help() -> None:

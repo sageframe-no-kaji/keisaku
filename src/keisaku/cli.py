@@ -12,10 +12,14 @@ same one the agent tool uses.
 """
 
 import json
+import os
+import signal
+import threading
 import time
 from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
+from types import FrameType
 from typing import Annotated, Any, NoReturn
 
 import typer
@@ -434,6 +438,131 @@ def mcp(manifest_path: _ManifestOption = None) -> None:
 
     mcp_server.configure(manifest_file)
     mcp_server.server.run()
+
+
+# ── watch ───────────────────────────────────────────────────────────────────
+
+# The watch's command, when --after is not given.
+AFTER_ENV = "KEISAKU_AFTER_REGENERATE"
+
+
+@app.command()
+def watch(
+    manifest_path: _ManifestOption = None,
+    out: Annotated[
+        Path | None,
+        typer.Option(
+            "--out",
+            metavar="DIR",
+            help="Where to write the projections. Default: aggregate/ beside the manifest.",
+        ),
+    ] = None,
+    once: Annotated[
+        bool,
+        typer.Option(
+            "--once",
+            help="Regenerate once, run the command, and exit: 0 when both succeed, else 1.",
+        ),
+    ] = False,
+    after: Annotated[
+        str | None,
+        typer.Option(
+            "--after",
+            metavar="CMD",
+            help=f"A shell command to run after every regeneration. Default: ${AFTER_ENV}. "
+            "An empty value runs nothing.",
+        ),
+    ] = None,
+    after_timeout: Annotated[
+        float,
+        typer.Option(
+            "--after-timeout",
+            metavar="SECONDS",
+            min=0.01,
+            help="Kill the command after this long.",
+        ),
+    ] = 120.0,
+    debounce: Annotated[
+        float,
+        typer.Option(
+            "--debounce",
+            metavar="SECONDS",
+            min=0.0,
+            help="How long changes must stop before keisaku regenerates.",
+        ),
+    ] = 3.0,
+    poll: Annotated[
+        float | None,
+        typer.Option(
+            "--poll",
+            metavar="SECONDS",
+            min=0.01,
+            help="Check file times at this interval instead of listening for filesystem "
+            "events, for folders where events do not arrive (a network mount, say).",
+        ),
+    ] = None,
+    refresh: Annotated[
+        bool,
+        typer.Option(
+            "--refresh",
+            help="Before each regeneration, refresh every project's .keisaku.json from its "
+            "files and git history, writing only what changed. Never use it where the "
+            "projects have no .git folder.",
+        ),
+    ] = False,
+) -> None:
+    """Keep the projections current: regenerate them whenever a project's
+    state-summary block, a state file, or the manifest changes, then run one
+    command. Needs the 'watch' extra.
+
+    The command runs through /bin/sh with KEISAKU_STATUS_PATH,
+    KEISAKU_AGGREGATE_DIR, and KEISAKU_GENERATED_AT in its environment.
+    SIGTERM or Ctrl-C stops the watch cleanly.
+    """
+    try:
+        import keisaku.watch as watcher
+    except ImportError:
+        _fail("watch needs the 'watch' extra: uv sync --extra watch")
+
+    try:
+        watcher.configure_logging()
+    except ValueError as exc:
+        _fail(f"watch: bad log level: {exc}")
+
+    # The flag wins over the variable; an empty flag switches a variable off.
+    command = (after if after is not None else os.environ.get(AFTER_ENV)) or None
+    manifest_file = _manifest_file(manifest_path)
+    out_dir = out or projections_dir(manifest_file)
+
+    # SIGTERM (a service manager stopping the watch) and SIGINT set the stop
+    # flag. The loop finishes what it is doing and returns, and the command
+    # exits 0. Under --once the flag also skips or kills the command (exit
+    # 1), so no command outlives the watch in its own session.
+    stop = threading.Event()
+
+    def _request_stop(_signum: int, _frame: FrameType | None) -> None:
+        stop.set()
+
+    previous = {sig: signal.signal(sig, _request_stop) for sig in (signal.SIGTERM, signal.SIGINT)}
+    try:
+        if once:
+            ok = watcher.run_once(manifest_file, out_dir, command, after_timeout, refresh, stop)
+            raise typer.Exit(0 if ok else 1)
+        watcher.run_watch(
+            manifest_file,
+            out_dir,
+            after=command,
+            timeout=after_timeout,
+            debounce=debounce,
+            poll=poll,
+            refresh=refresh,
+            stop=stop,
+        )
+    except watcher.WatchConfigError as exc:
+        _fail(f"watch: {exc}")
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
 
 
 # ── serve ───────────────────────────────────────────────────────────────────

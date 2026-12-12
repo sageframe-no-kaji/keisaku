@@ -132,3 +132,15 @@ def test_the_six_agent_tools_answer_over_the_same_folder(
     lantern = json.loads(state_file_path(first_run / "lantern").read_text(encoding="utf-8"))
     assert lantern["works"][0]["importance"] == 7
     assert lantern["works"][0]["last_updated"] != "x"
+
+
+def test_the_watch_keeps_the_same_folder_current(first_run: Path) -> None:
+    keisaku("init")
+    keisaku("add", "lantern")
+    keisaku("refresh")
+    seen = first_run / "seen.txt"
+    keisaku("watch", "--once", "--after", f'echo "$KEISAKU_STATUS_PATH" > {seen}')
+    status = first_run / "aggregate" / "status.json"
+    assert seen.read_text(encoding="utf-8").strip() == str(status.resolve())
+    rows = json.loads(status.read_text(encoding="utf-8"))["works"]
+    assert [row["id"] for row in rows] == ["lantern"]
