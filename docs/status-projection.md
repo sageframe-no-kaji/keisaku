@@ -37,7 +37,7 @@ The envelope:
 | `drift` | The full drift report: `missing`, `stale`, `contract_flags`, `levels`, `graph`, each a list of greppable strings. |
 | `chains` | Each project's Kamae chain, keyed by id (below). |
 
-Each row has **twenty-one keys, always present, in this order**. Nulls are allowed, so a consumer never has to probe for a key.
+Each row has **twenty-four keys, always present, in this order**. Nulls are allowed, so a consumer never has to probe for a key.
 
 | Key | Source | Notes |
 |---|---|---|
@@ -45,7 +45,9 @@ Each row has **twenty-one keys, always present, in this order**. Nulls are allow
 | `stage` | the live block | `kamae`, `dev`, `beta`, `production`, or null. |
 | `family` | the manifest's families | Stamped at compose. |
 | `family_name` | the manifest's families | The family's `name`; null when the project has no family. |
+| `types`, `themes` | the persisted record | The type and theme judgments, each a list of up to three ids; for a companion of a project, its parent's. Empty when unset. An id the manifest's vocabulary does not declare is dropped. |
 | `door` | the persisted record | The door judgment; for a companion of a project, its parent's door. Null when unset or when the id is not in the manifest's declared doors. |
+| `featured` | the persisted record | The judgment that the project may introduce its door: `true`, `false`, or null when unjudged. |
 | `companion_of` | the manifest entry | The companion's target exactly as declared: a project id or `family:<id>`. Null for a project that is not a companion. |
 | `role` | the manifest entry | The companion's role: `live`, `demo`, `sales`, or `informational`. Null when `companion_of` is. |
 | `visibility` | the persisted record | The feed gate resolved: `public` only when the project would enter the feed on its own judgment. Absent reads `private`; a companion is always `private`. |

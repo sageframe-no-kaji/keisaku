@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>keisaku — Projects · {{ title_date }}</title>
+<link rel="icon" href="data:,">
+{% include "_swap_422.html" %}
+<script src="/static/htmx.min.js"></script>
+<style>
+{% include "tokens.css" %}
+{% include "header.css" %}
+
+/* The Projects page: one list of lines that open, utility over ornament. */
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+html { -webkit-text-size-adjust:100%; }
+body { margin:0; background:var(--ground); color:var(--text); font-family:var(--sans);
+  font-size:17px; line-height:1.45; -webkit-font-smoothing:antialiased; }
+.status-heading { display:flex; align-items:baseline; flex-wrap:wrap; gap:.3rem 1rem; margin:1.4rem 0 .3rem; }
+.status-heading h1 { margin:0; font-size:1.35rem; font-weight:700; letter-spacing:-.01em; }
+.sum { margin:0; font-family:var(--mono); font-size:.8rem; color:var(--muted); }
+.sum .b { color:var(--red); }
+.sum .s { color:var(--amber); }
+.stamp { margin:0 0 0 auto; font-family:var(--mono); font-size:.75rem; color:var(--muted); }
+
+/* Controls: search, count, expand/collapse all, group by. */
+.controls { display:flex; flex-wrap:wrap; align-items:center; gap:.6rem .75rem; margin:1rem 0 0; }
+.controls input { flex:1 1 16rem; min-width:0; max-width:30rem; font:inherit; font-size:1rem;
+  padding:.4rem .65rem; color:var(--text); background:var(--surface);
+  border:1px solid var(--border); border-radius:6px; }
+.controls input:focus { outline:2px solid var(--accent-line); outline-offset:0; border-color:var(--accent); }
+.count { font-family:var(--mono); font-size:.8rem; color:var(--muted); white-space:nowrap; }
+.tools { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; margin-left:auto; }
+.tools button, .tools select { font:inherit; font-size:.8rem; padding:.25rem .6rem; color:var(--text);
+  background:var(--surface); border:1px solid var(--border); border-radius:6px; cursor:pointer; }
+.tools button:hover { background:var(--surface-2); }
+.tools button:focus-visible, .tools select:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.tools label { font-size:.8rem; color:var(--muted); margin-left:.4rem; }
+main { margin-top:1rem; }
+
+/* The list: a frame that scrolls sideways at phone width; the lines keep their columns. */
+.list { overflow-x:auto; border:1px solid var(--border); border-radius:8px; background:var(--surface); }
+.cols { display:grid; align-items:baseline; column-gap:.7rem; padding:0 .7rem; }
+.cols > span { min-width:0; }
+.head { background:var(--surface-2); border-bottom:1px solid var(--border); }
+.head button { display:block; width:100%; padding:.5rem 0; font:inherit; font-size:.72rem; font-weight:600;
+  color:var(--muted); text-transform:uppercase; letter-spacing:.05em; text-align:left; white-space:nowrap;
+  background:none; border:0; }
+.js .head button { cursor:pointer; }
+.js .head button::after { content:"\2195"; margin-left:.3rem; color:var(--faint); }
+.js .head [data-sort="ascending"] button::after { content:"\25B2"; color:var(--accent); }
+.js .head [data-sort="descending"] button::after { content:"\25BC"; color:var(--accent); }
+.ghead { position:sticky; left:0; display:flex; flex-wrap:wrap; align-items:baseline; gap:.2rem .6rem;
+  padding:.55rem .8rem .35rem; font-size:.88rem; background:var(--surface-2);
+  border-top:1px solid var(--border); border-bottom:1px solid var(--border); }
+.ghead .g { font-family:var(--mono); font-weight:650; color:var(--text); }
+.ghead .tag { font-size:.75rem; color:var(--faint); }
+.ghead .tally { font-family:var(--mono); font-size:.78rem; color:var(--muted); }
+.ghead .tally .z { color:var(--faint); }
+.ghead .tally .on.nb { color:var(--red); }
+.ghead .tally .on.ns { color:var(--amber); }
+
+/* A shade: the one-line summary, then its body. */
+details.shade > summary { display:block; list-style:none; cursor:pointer; }
+details.shade > summary::-webkit-details-marker { display:none; }
+details.shade > summary::marker { content:""; }
+details.shade > summary:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.line { padding-top:.32rem; padding-bottom:.32rem; border-top:1px solid var(--border); font-size:.92em; }
+.list > details.shade:first-of-type .line, .ghead + details.shade .line { border-top:0; }
+.alt .line { background:color-mix(in srgb, var(--surface-2) 55%, transparent); }
+summary:hover .line { background:var(--surface-2); }
+details[open] > summary .line { background:var(--accent-soft); }
+.line > span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.line .name { font-weight:600; }
+.line .name::before { content:"\25B8"; display:inline-block; width:1rem; color:var(--faint); font-weight:400; }
+details[open] > summary .name::before { content:"\25BE"; color:var(--accent); }
+.line .type { font-family:var(--mono); font-size:.78rem; color:var(--muted); }
+.chip { display:inline-block; font-family:var(--mono); font-size:.7rem; line-height:1.55;
+  text-transform:uppercase; letter-spacing:.05em; padding:0 .4rem; border-radius:3px;
+  border:1px solid var(--border); color:var(--muted); white-space:nowrap; }
+.chip.production { color:var(--accent); background:var(--accent-soft); border-color:var(--accent-line); }
+.chip.beta { color:var(--accent); border-color:var(--accent-line); }
+.chip.unset { color:var(--faint); border-style:dashed; }
+.flag { font-family:var(--mono); font-size:.76rem; font-weight:600; }
+.flag.blocked { color:var(--red); }
+.flag.stale { color:var(--amber); }
+.age, .d { font-family:var(--mono); font-size:.8rem; color:var(--muted); font-variant-numeric:tabular-nums; }
+.note { color:var(--faint); font-style:italic; }
+
+/* The body: the state memory's full text, escaped, as written. Sticky so it
+   stays in view while the line above it is scrolled sideways at phone width. */
+.body { position:sticky; left:0; padding:.5rem .9rem .9rem 1.7rem; background:var(--ground);
+  border-top:1px dashed var(--border); }
+.body h3 { margin:.55rem 0 .1rem; font-family:var(--mono); font-size:.7rem; font-weight:600;
+  text-transform:uppercase; letter-spacing:.06em; color:var(--faint); }
+.body h3:first-child { margin-top:.1rem; }
+.lh { margin:0 0 .2rem; font-weight:600; overflow-wrap:anywhere; }
+.lh .d { margin-right:.45rem; font-weight:400; }
+.txt { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; font-size:.9rem; line-height:1.5; }
+.txt.holdup { padding-left:.6rem; border-left:3px solid var(--amber); color:var(--amber); }
+.txt.holdup.blocked { border-left-color:var(--red); color:var(--red); }
+.meta { margin:.7rem 0 0; font-family:var(--mono); font-size:.76rem; color:var(--muted); overflow-wrap:anywhere; }
+.meta.id { margin-top:.15rem; color:var(--faint); }
+
+/* Companions: a line under the project they serve, indented, with their role. */
+.companion[data-parent] .line .name { padding-left:1.1rem; }
+.line .via { color:var(--faint); font-weight:400; margin-right:.3rem; }
+.rolechip { font-family:var(--mono); font-size:.68rem; font-weight:500; color:var(--accent);
+  border:1px solid var(--accent-line); border-radius:3px; padding:0 .3rem; margin-left:.35rem; }
+.line .fam { font-family:var(--mono); font-size:.72rem; font-weight:400; color:var(--faint); margin-left:.35rem; }
+.line .note { font-weight:400; font-size:.8rem; margin-left:.35rem; }
+/* Edit mode: the judge form at the foot of an open line. */
+.meta a { color:var(--accent); text-decoration:none; border-bottom:1px solid var(--accent-line); }
+.judge { margin:.8rem 0 0; padding:.6rem .7rem; border:1px solid var(--border); border-radius:6px;
+  background:var(--surface); font-size:.85rem; }
+.judge .jrow { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem 1rem; }
+.judge label { display:inline-flex; align-items:center; gap:.35rem; color:var(--muted); }
+.judge input[type=number] { width:4.2rem; }
+.judge input, .judge select { font:inherit; font-size:.85rem; color:var(--text); background:var(--ground);
+  border:1px solid var(--border); border-radius:5px; padding:.15rem .35rem; }
+.judge input:disabled { opacity:.5; }
+.judge .links { margin:.5rem 0 0; padding:.45rem 0 0; border-top:1px dashed var(--border); }
+.judge .jlink { display:flex; flex-wrap:wrap; align-items:center; gap:.2rem .6rem; margin:.15rem 0; }
+.judge .jl { font-weight:600; }
+.judge .ju { font-family:var(--mono); font-size:.75rem; color:var(--muted); overflow-wrap:anywhere; }
+.judge .jvia { font-family:var(--mono); font-size:.72rem; color:var(--faint); }
+.judge .flash { color:var(--accent); font-weight:600; }
+.judge .rowerr { color:var(--red); font-weight:600; }
+.judge .tick { gap:.25rem; }
+.note.ambiguous { color:var(--amber); }
+.ledger { margin-top:1.5rem; font-family:var(--mono); font-size:.78rem; color:var(--muted); }
+.ledger summary { cursor:pointer; color:var(--amber); }
+.ledger ul { margin:.5rem 0 0; padding-left:1.2rem; }
+footer { margin-top:2.5rem; padding-top:1rem; border-top:1px solid var(--border);
+  font-family:var(--mono); font-size:.72rem; color:var(--faint); }
+{% include "chain.css" %}
+{% include "classification.css" %}
+{% include "chain.css" %}
+{% include "classification.css" %}
+</style>
+</head>
+{% macro age(row) %}<span class="age"{% if row['as_of'] %} title="as of {{ row['as_of'] }}{% if row['age_days'] is not none %} · {{ row['age_days'] }} day{{ '' if row['age_days'] == 1 else 's' }}{% endif %}"{% endif %}>{{ age_label(row['age_days']) }}</span>{% endmacro %}
+{% macro repo(row, days) %}<span class="age"{% if row['last_updated'] %} title="last moved {{ row['last_updated'] }}{% if days is not none %} · {{ days }} day{{ '' if days == 1 else 's' }}{% endif %}"{% endif %}>{{ age_label(days) }}</span>{% endmacro %}
+{% macro chip(row) %}<span class="chip {{ stage_of(row) }}">{{ stage_of(row) }}</span>{% endmacro %}
+{% macro ghead(group, by, i) %}<div class="ghead" data-by="{{ by }}" data-gi="{{ i }}" hidden><span class="g">{{ group.label }}</span><span class="tag">{{ group.tag }}</span><span class="tally"><span class="c">{{ group.count }}</span> · <span class="nb{{ ' on' if group.blocked else ' z' }}">{{ group.blocked }} blocked</span> · <span class="ns{{ ' on' if group.stale else ' z' }}">{{ group.stale }} stale</span></span></div>{% endmacro %}
+<body class="projects-dashboard" data-mode="{{ 'edit' if edit_mode else 'view' }}">
+<div class="masthead"><div class="wrap">
+{% with location = '/' %}{% include "_header.html" %}{% endwith %}
+</div></div>
+<div id="workspace"><div id="projects"><div class="wrap">
+<div class="status-heading">
+<h1>Projects</h1>
+<p class="sum">{{ work_count }} project{{ '' if work_count == 1 else 's' }} · <span class="b">{{ blocked_count }} blocked</span> · <span class="s">{{ stale_count }} stale</span></p>
+{% if reread %}
+<p class="stamp" role="status">Read again at <time datetime="{{ reread_at }}" title="{{ reread_at }}">{{ reread_at[11:19] }}</time></p>
+{% else %}
+<p class="stamp">Read <time datetime="{{ generated_at }}">{{ generated_at[:10] }} {{ generated_at[11:19] }}</time></p>
+{% endif %}
+</div>
+<div class="controls" id="controls" hidden>
+<input type="search" id="q" placeholder="Filter: name, stage{% if types %}, {{ levels.lower('type') }}{% endif %}{% if families %}, {{ levels.lower('family') }}{% endif %}{% if doors %}, {{ levels.lower('door') }}{% endif %}, next, last, holdup" aria-label="Filter projects" autocomplete="off" spellcheck="false">
+<span class="count" id="count" aria-live="polite">{{ work_count }} projects</span>
+<div class="tools">
+<button type="button" id="expand">Expand all</button>
+<button type="button" id="collapse">Collapse all</button>
+{% if families or types or doors %}
+<label for="group">Group by</label>
+<select id="group">
+<option value="none" selected>none</option>
+{% if families %}<option value="family">{{ levels.lower('family') }}</option>{% endif %}
+{% if types %}<option value="type">{{ levels.lower('type') }}</option>{% endif %}
+{% if doors %}<option value="door">{{ levels.lower('door') }}</option>{% endif %}
+</select>
+{% endif %}
+</div>
+</div>
+<main>
+<div class="list" id="list" style="--cols:{{ grid }};--meta:{{ columns | length - 2 }}">
+<div class="cols head" id="head">
+{% for col in columns %}
+<span class="c-{{ col.key }}" data-type="{{ col.sort }}"><button type="button"{% if col.title %} title="{{ col.title }}"{% endif %}>{{ col.heading }}</button></span>
+{% endfor %}
+</div>
+{% for group in families %}
+{{ ghead(group, 'family', loop.index0) }}
+{% endfor %}
+{% for group in types %}
+{{ ghead(group, 'type', loop.index0) }}
+{% endfor %}
+{% for group in doors %}
+{{ ghead(group, 'door', loop.index0) }}
+{% endfor %}
+{% for row in shades %}
+{% set days = repo_age_days(row) %}
+{% set nest = row['id'] in attached %}
+{% set fam = family_target(row) %}
+{% set note = unplaced_note(row) %}
+<div class="work-row">
+<details class="shade{{ ' companion' if row['companion_of'] else '' }}{{ ' alt' if stripe[row['id']] else '' }}" id="w-{{ row['id'] }}" data-id="{{ row['id'] }}" data-rank="{{ loop.index0 }}"{% if families %} data-gf="{{ family_at[row['id']] }}"{% endif %}{% if types %} data-gt="{{ type_at[row['id']] }}"{% endif %}{% if doors %} data-gd="{{ door_at[row['id']] }}"{% endif %} data-q="{{ search_text(row) }}"{% if nest %} data-parent="{{ row['companion_of'] }}"{% endif %}{% if fam %} data-fam="{{ fam }}"{% endif %}>
+<summary><span class="cols line">
+<span class="name c-name">{% if nest %}<span class="via">↳</span>{% endif %}{{ row['name'] }}{% if row['role'] %}<span class="rolechip">{{ row['role'] }}</span>{% endif %}{% if fam %}<span class="fam">↳ {{ row['family_name'] or fam }}</span>{% endif %}{% if note %}<span class="note">{{ note }}</span>{% endif %}</span>
+{% if types %}
+<span class="type c-type">{{ levels.types.get(type_of(row), type_of(row)) if type_of(row) else '—' }}</span>
+{% endif %}
+<span class="c-stage" data-k="{{ stage_rank(row) }}">{{ chip(row) }}</span>
+<span class="c-state" data-k="{{ row['age_days'] if row['age_days'] is not none else '' }}">{{ age(row) }}</span>
+<span class="c-repo" data-k="{{ days if days is not none else '' }}">{{ repo(row, days) }}</span>
+<span class="c-blocked" data-k="{{ 1 if row['blocked'] is true else 0 }}">{% if row['blocked'] is true %}<span class="flag blocked">blocked</span>{% endif %}</span>
+<span class="c-stale" data-k="{{ 1 if row['stale'] is true else 0 }}">{% if row['stale'] is true %}<span class="flag stale">stale</span>{% endif %}</span>
+<span class="next c-next"{% if not row['headline'] %} data-k=""{% endif %}>{% if row['headline'] %}<span class="s">{{ row['headline'] }}</span>{% elif row_note(row) %}<span class="note">{{ row_note(row) }}</span>{% else %}<span class="note">—</span>{% endif %}</span>
+{% if doors %}
+<span class="door c-door" data-k="{{ door_at[row['id']] if row['door'] else '' }}">{{ levels.door_name(row['door']) or '—' }}</span>
+{% endif %}
+</span></summary>
+<div class="body">
+{% if classifying %}
+{% with c=classifications[row['id']], available=(row['id'] in judgments), edit_home=judgments[row['id']].edit_home if row['id'] in judgments else 'read-only', saved=false, error=none, oob=false %}{% include "_classification.html" %}{% endwith %}
+{% endif %}
+<fieldset class="editor-fields" data-edit-only{% if not edit_mode %} hidden disabled{% endif %}>
+{% set j = judgments.get(row['id']) %}
+{% if j %}{% with saved = false, error = none %}{% include "_judge.html" %}{% endwith %}{% elif row['id'] in ambiguous %}<p class="note ambiguous">More than one project carries the id {{ row['id'] }}, so a judgment cannot tell which one it is for. Give one of them another id first: an <code>id</code> on its manifest entry.</p>{% else %}<p class="note">{% include "_awaiting_state.html" %}</p>{% endif %}
+</fieldset>
+{% if row['last'] or row['last_headline'] or row['last_date'] %}
+<h3>Last</h3>
+{% if row['last_headline'] or row['last_date'] %}
+<p class="lh">{% if row['last_date'] %}<span class="d">{{ row['last_date'] }}</span>{% endif %}{% if row['last_headline'] %}<span class="s">{{ row['last_headline'] }}</span>{% endif %}</p>
+{% endif %}
+{% if row['last'] %}
+<div class="txt s">{{ row['last'] }}</div>
+{% endif %}
+{% endif %}
+{% if row['holdup'] %}
+<h3>Holdup</h3>
+<div class="txt s holdup{{ ' blocked' if row['blocked'] is true else '' }}">{{ row['holdup'] }}</div>
+{% endif %}
+<h3>Next</h3>
+{% if row['next'] %}
+<div class="txt s">{{ row['next'] }}</div>
+{% else %}
+<p class="txt note">{{ row_note(row) or 'no next' }}</p>
+{% endif %}
+<p class="meta">as of {{ row['as_of'] or '—' }} · repository last moved {{ row['last_updated'] or '—' }}</p>
+<p class="meta id">{% if families %}{{ row['family_name'] or row['family'] or 'no ' ~ levels.lower('family') }} · {% endif %}{{ row['id'] }}{% if row['companion_of'] %} · {{ levels.lower('companion') }} of {{ row['companion_of'] }} ({{ row['role'] }}){% endif %}{% if row['contract_issues'] %} · {{ row['contract_issues'] | join(', ') }}{% endif %}</p>
+<p class="meta" data-edit-only{% if not edit_mode %} hidden{% endif %}><a href="/work/{{ row['id'] }}">{{ row['name'] }}: details</a></p>
+</div>
+</details>
+<button class="chain-button" type="button" aria-controls="chain-pane" aria-expanded="false" aria-label="{{ row['name'] }} ({{ row['id'] }}) Ho chain" data-name="{{ row['name'] }}"><svg width="18" height="24" viewBox="-1 -1 22.72 30" aria-hidden="true"><path d="M10.360 0 L18.480 6.160 L20.720 28 L0 28 L2.240 6.160 Z" fill="none" stroke="currentColor" stroke-width="1.4"/><text x="10.36" y="19" text-anchor="middle" fill="#c8a24b" font-size="13" font-family="Hiragino Mincho ProN,Yu Mincho,serif">と</text></svg></button>
+<button type="button" class="inline-disclosure" aria-expanded="false" aria-controls="w-{{ row['id'] }}" aria-label="Inline status for {{ row['name'] }}" title="Open or close this line"><span aria-hidden="true"></span></button>
+</div>
+{% endfor %}
+</div>
+<details class="ledger"><summary>Drift report ({{ drift_items }})</summary>
+<ul>
+{% for item in drift %}
+<li>{{ item }}</li>
+{% endfor %}
+</ul>
+</details>
+</main>
+<footer>read {{ generated_at }} · {{ work_count }} projects · {{ drift_items }} drift items</footer>
+</div></div>
+<div id="pane-shell" inert aria-hidden="true">
+  <div id="chain-splitter" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="chain-pane" aria-label="Resize the Ho chain pane" title="Drag to resize · Left and Right arrows"></div>
+  <aside id="chain-pane" aria-labelledby="chain-name">
+    <div class="pane-header">
+      <p class="pane-caption">Ho chain</p>
+      <div class="pane-title"><h2 id="chain-name"></h2>
+        <button type="button" id="chain-edit" hidden>Edit project</button>
+        <button type="button" class="pane-close"><span class="back-label">Back to list</span><span class="close-label">Close</span></button></div>
+      <p class="pane-meta"></p>
+      <div id="chain-classification"></div>
+      <p id="chain-open-feedback" role="status"></p>
+    </div>
+    <div class="pane-content" role="region" aria-label="Chain details" tabindex="0"></div>
+  </aside>
+</div></div>
+<script type="application/json" id="chain-data">{{ chains | tojson }}</script>
+<script type="application/json" id="verified-links">{{ chain_links | tojson }}</script>
+<script type="module">{% include "open_document.js" %}</script>
+<script>
+{% include "theme.js" %}
+{% include "project_mode.js" %}
+
+(function () {
+  "use strict";
+  // Constant text, no data inside. It reads the page's attributes and text
+  // and the address's hash, sets attributes, classes, `open` and counts,
+  // moves the server's elements, and requests nothing.
+  var OPEN = "keisaku.status.open";
+  var GROUP = "keisaku.status.group";
+  var SORT = "keisaku.status.sort";
+  var SLOTS = {family: "gf", type: "gt", door: "gd"};
+  var each = function (list, fn) { Array.prototype.forEach.call(list, fn); };
+  var list = document.getElementById("list");
+  var box = document.getElementById("q");
+  var count = document.getElementById("count");
+  var picker = document.getElementById("group");
+  var cols = document.getElementById("head").children;
+  var shades = Array.prototype.slice.call(list.querySelectorAll("details.shade"));
+  var gheads = Array.prototype.slice.call(list.querySelectorAll(".ghead"));
+  // A nested companion line (data-parent) follows its parent; only the
+  // other lines are ordered.
+  var parents = shades.filter(function (el) { return el.dataset.parent === undefined; });
+  var kids = {};
+  var index = {};
+  var opened = {}; // the lines I opened, remembered; a search never writes here
+  var searching = false;
+  var grouping = "none";
+  var sortCol = -1;
+  var sortDir = "";
+  // The search text: the identity keys in data-q, the door, then every piece
+  // of hot text the line shows in full (headline, last, holdup, next; class "s").
+  each(shades, function (el) {
+    if (el.dataset.parent !== undefined) {
+      (kids[el.dataset.parent] = kids[el.dataset.parent] || []).push(el);
+    }
+  });
+  each(shades, function (el) {
+    var door = el.querySelector(".line .door");
+    var parts = [el.dataset.q, door ? door.textContent.toLowerCase() : ""];
+    each(el.querySelectorAll(".s"), function (s) { parts.push(s.textContent.toLowerCase()); });
+    index[el.dataset.id] = parts.join("\n");
+  });
+
+  function remember(key, value) {
+    try { window.localStorage.setItem(key, value); } catch (e) { /* no storage: no memory */ }
+  }
+  function recall(key) {
+    try { return window.localStorage.getItem(key); } catch (e) { return null; }
+  }
+  function keep() { remember(OPEN, JSON.stringify(Object.keys(opened))); }
+  function offered(value) {
+    if (!picker) { return false; }
+    for (var i = 0; i < picker.options.length; i += 1) {
+      if (picker.options[i].value === value) { return true; }
+    }
+    return false;
+  }
+
+  function first(type) { return type === "flag" ? "descending" : "ascending"; }
+
+  function key(el) {
+    var cell = el.querySelector(".line").children[sortCol];
+    return cell.dataset.k !== undefined ? cell.dataset.k : cell.textContent.trim().toLowerCase();
+  }
+
+  function ordered() {
+    var rows = parents.slice();
+    var type = sortCol < 0 ? "" : cols[sortCol].dataset.type;
+    var sign = sortDir === "ascending" ? 1 : -1;
+    rows.sort(function (a, b) {
+      var rank = Number(a.dataset.rank) - Number(b.dataset.rank);
+      if (sortCol < 0) { return rank; }
+      var x = key(a);
+      var y = key(b);
+      if (x === y) { return rank; }
+      if (x === "") { return 1; }
+      if (y === "") { return -1; }
+      var c = type === "text" ? (x < y ? -1 : 1) : Number(x) - Number(y);
+      return sign * c || rank;
+    });
+    return rows;
+  }
+
+  // A parent line, then its companions in their own order.
+  function place(el) {
+    list.appendChild(el.parentElement);
+    each(kids[el.dataset.id] || [], function (k) { list.appendChild(k.parentElement); });
+  }
+
+  // Lay the list out: the column header first, then either the lines in
+  // order, or each group's header followed by its lines in that order. A
+  // family's own companion line (data-fam) heads the family's group.
+  function arrange() {
+    var rows = ordered();
+    var slot = SLOTS[grouping];
+    if (grouping === "none") {
+      each(rows, place);
+      each(gheads, function (h) { list.appendChild(h); });
+    } else {
+      each(gheads, function (h) {
+        if (h.dataset.by !== grouping) { return; }
+        list.appendChild(h);
+        var heads = rows.filter(function (el) { return grouping === "family" && el.dataset.fam !== undefined; });
+        each(heads, function (el) { if (el.dataset[slot] === h.dataset.gi) { place(el); } });
+        each(rows, function (el) {
+          if (el.dataset[slot] === h.dataset.gi && heads.indexOf(el) === -1) { place(el); }
+        });
+      });
+      each(gheads, function (h) { if (h.dataset.by !== grouping) { list.appendChild(h); } });
+    }
+    tally();
+  }
+
+  // Group headers: shown only for the chosen grouping and only while they hold
+  // a visible line; the count reads k/N during a search. Then re-stripe.
+  function tally() {
+    var slot = SLOTS[grouping];
+    each(gheads, function (h) {
+      var all = 0;
+      var shown = 0;
+      each(shades, function (el) {
+        if (el.dataset[slot] !== h.dataset.gi) { return; }
+        all += 1;
+        if (!el.hidden) { shown += 1; }
+      });
+      h.hidden = h.dataset.by !== grouping || shown === 0;
+      h.querySelector(".c").textContent = searching ? shown + "/" + all : String(all);
+    });
+    var odd = false;
+    var shade = false;
+    each(list.querySelectorAll("details.shade"), function (el) {
+      if (el.hidden) { return; }
+      if (el.dataset.parent === undefined) { shade = odd; odd = !odd; }
+      el.classList.toggle("alt", shade); // a nested companion keeps its parent's stripe
+    });
+  }
+
+  // A search hides what it misses and opens what it matches; clearing it puts
+  // back the lines I had open before it began.
+  function filter() {
+    var needle = box.value.trim().toLowerCase();
+    var hits = 0;
+    searching = needle !== "";
+    each(shades, function (el) {
+      var match = !searching || index[el.dataset.id].indexOf(needle) !== -1;
+      el.hidden = !match;
+      el.open = searching ? match : opened[el.dataset.id] === true;
+      if (match) { hits += 1; }
+    });
+    tally();
+    count.textContent = searching ? hits + " of " + shades.length : shades.length + " projects";
+  }
+
+  function sortBy(i) {
+    var type = cols[i].dataset.type;
+    if (sortCol !== i) { sortCol = i; sortDir = first(type); }
+    else if (sortDir === first(type)) { sortDir = sortDir === "ascending" ? "descending" : "ascending"; }
+    else { sortCol = -1; sortDir = ""; } // the third click goes back to the default order
+    each(cols, function (c, j) {
+      if (j === sortCol) { c.setAttribute("data-sort", sortDir); } else { c.removeAttribute("data-sort"); }
+    });
+    remember(SORT, sortCol < 0 ? "" : sortCol + ":" + sortDir);
+    arrange();
+  }
+
+  function reveal() {
+    var id = window.location.hash.slice(1);
+    var target = null;
+    if (!id) { return; }
+    try { target = document.getElementById(decodeURIComponent(id)); } catch (e) { return; }
+    if (!target || !target.classList.contains("shade")) { return; }
+    target.open = true;
+    if (!searching) { opened[target.dataset.id] = true; keep(); }
+    target.scrollIntoView({ block: "start" });
+  }
+
+  each(cols, function (c, i) {
+    c.querySelector("button").addEventListener("click", function () { sortBy(i); });
+  });
+  // My own clicks are what the open set remembers (Enter and Space on a focused
+  // line fire the same click); the script's opening and closing never is. Read
+  // before the browser toggles, so `open` is still the old state.
+  each(shades, function (el) {
+    el.querySelector("summary").addEventListener("click", function () {
+      if (searching) { return; }
+      if (el.open) { delete opened[el.dataset.id]; } else { opened[el.dataset.id] = true; }
+      keep();
+    });
+  });
+  document.getElementById("expand").addEventListener("click", function () {
+    each(shades, function (el) {
+      if (el.hidden) { return; }
+      if (!searching) { opened[el.dataset.id] = true; }
+      el.open = true;
+    });
+    if (!searching) { keep(); }
+  });
+  document.getElementById("collapse").addEventListener("click", function () {
+    each(shades, function (el) {
+      if (!searching) { delete opened[el.dataset.id]; }
+      el.open = false;
+    });
+    if (!searching) { keep(); }
+  });
+  if (picker) {
+    picker.addEventListener("change", function () {
+      grouping = picker.value;
+      remember(GROUP, grouping);
+      arrange();
+    });
+  }
+  box.addEventListener("input", filter);
+  box.addEventListener("keydown", function (event) {
+    if (event.key === "Escape") { box.value = ""; filter(); }
+  });
+  document.addEventListener("keydown", function (event) {
+    var t = event.target;
+    if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) { return; }
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) { return; }
+    event.preventDefault();
+    box.focus();
+  });
+  window.addEventListener("hashchange", reveal);
+
+  // Memory: the open lines, the grouping, the sort. Anything unreadable is ignored.
+  try {
+    var saved = JSON.parse(recall(OPEN) || "[]");
+    if (Array.isArray(saved)) { saved.forEach(function (id) { if (index[id] !== undefined) { opened[id] = true; } }); }
+  } catch (e) { opened = {}; }
+  var g = recall(GROUP);
+  if (g !== "none" && SLOTS[g] !== undefined && offered(g)) { grouping = g; picker.value = g; }
+  var s = (recall(SORT) || "").split(":");
+  var n = Number(s[0]);
+  if (s.length === 2 && s[0] !== "" && n >= 0 && n < cols.length && (s[1] === "ascending" || s[1] === "descending")) {
+    sortCol = n;
+    sortDir = s[1];
+    cols[n].setAttribute("data-sort", sortDir);
+  }
+
+  document.documentElement.classList.add("js");
+  document.getElementById("controls").hidden = false;
+  filter();
+  arrange();
+  reveal();
+}());
+{% include "chain.js" %}
+</script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+{# One project's tag levels: what it is (types), what it is about (themes),
+   and its door, each shown only when the manifest declares that level. In
+   edit mode, the form judges types and themes, up to three of each. A
+   companion of a project takes all three from its parent. #}
+<div class="classification" id="classification-{{ c.work_id }}"{% if oob %} hx-swap-oob="outerHTML"{% endif %}>
+  <dl class="classification-summary">
+    {% for key, ids, vocab in [('type', c.types, levels.types), ('theme', c.themes, levels.themes)] %}
+    {% if vocab %}
+    <div><dt>{{ levels.words(key) }}</dt><dd>{% for id in ids %}<span>{{ vocab.get(id, id) }}</span>{% else %}none{% endfor %}</dd></div>
+    {% endif %}
+    {% endfor %}
+    {% if levels.doors %}
+    <div><dt>{{ levels.word('door') }}</dt><dd>{{ levels.door_name(c.door) if c.door else 'none' }}</dd></div>
+    <div><dt>Introduces it</dt><dd>{{ 'yes' if c.featured else 'no' }}</dd></div>
+    {% endif %}
+  </dl>
+  {% if c.parent %}<p class="classification-note">Taken from {{ c.parent }}.</p>{% endif %}
+  {% if available and edit_home == 'source' and not c.parent and (levels.types or levels.themes) %}
+  <form hx-post="/work/{{ c.work_id }}/classification" hx-target="closest .classification" hx-swap="outerHTML" hx-disabled-elt="find button">
+    <fieldset class="classification-fields" data-edit-only{% if not edit_mode %} hidden disabled{% endif %}>
+      {% for name, key, ids, vocab in [('types', 'type', c.types, levels.types), ('themes', 'theme', c.themes, levels.themes)] %}
+      {% if vocab %}
+      <div class="classification-axis" role="group" aria-label="{{ levels.words(key) }}">
+        <b>{{ levels.words(key) }}</b>
+        {% for slot in range(3) %}
+        <select name="{{ name }}" aria-label="{{ levels.word(key) }} choice {{ slot + 1 }}">
+          <option value="">{{ 'none' if slot == 0 else '—' }}</option>
+          {% for id, title in vocab.items() %}<option value="{{ id }}"{% if slot < ids|length and ids[slot] == id %} selected{% endif %}>{{ title }}</option>{% endfor %}
+        </select>
+        {% endfor %}
+      </div>
+      {% endif %}
+      {% endfor %}
+      <button type="submit">Save</button>
+    </fieldset>
+  </form>
+  {% endif %}
+  {% if error %}<p role="alert" class="rowerr">{{ error }}</p>{% elif saved %}<p role="status" class="flash">Saved.</p>{% endif %}
+</div>

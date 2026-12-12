@@ -1,0 +1,12 @@
+.classification { margin:.45rem 0 .75rem; }
+.classification-summary { display:grid; gap:.2rem; margin:0; font-size:.86rem; }
+.classification-summary > div { display:flex; gap:.65rem; align-items:baseline; }
+.classification-summary dt, .classification-axis b { min-width:3.5rem; color:var(--muted); font:500 .75rem var(--mono); }
+.classification-summary dd { display:flex; flex-wrap:wrap; gap:.2rem .45rem; margin:0; }
+.classification-summary dd span { color:var(--text); }
+.classification-summary dd span + span::before { content:"·"; margin-right:.45rem; color:var(--muted); }
+.classification-fields { min-width:0; padding:.55rem 0; border:0; margin:0; }
+.classification-axis { display:flex; align-items:center; flex-wrap:wrap; gap:.3rem; margin-bottom:.35rem; }
+.classification-axis select, .classification-fields button { color:var(--text); background:var(--surface); border:1px solid var(--border); border-radius:4px; padding:.25rem .4rem; font:inherit; font-size:.8rem; }
+.classification-note { margin:.25rem 0; font-size:.8rem; color:var(--muted); }
+#chain-classification:not(:empty) { margin-top:.45rem; }

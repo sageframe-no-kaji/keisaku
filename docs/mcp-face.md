@@ -57,7 +57,7 @@ A row whose `companion_of` is set is a companion: a site that sells, demos, or e
 
 ### `overview()`
 
-Every project at a glance, the map to start from. One row per manifest project, exactly a `status.json` row, in manifest order, with every key present (`id`, `name`, `stage`, `family`, `family_name`, `door`, `companion_of`, `role`, `visibility`, `headline`, `last`, `last_headline`, `last_date`, `next`, `holdup`, `blocked`, `as_of`, `age_days`, `stale`, `last_updated`, `contract_issues`). No `_keisaku`; provenance stays in `work_state`. Beside the rows: `families` (each family as the manifest declares it, with the links its companions put on it), `drift`, `counts` (`records`, `works` for the rows, `edges`, `drift`), and `generated_at`.
+Every project at a glance, the map to start from. One row per manifest project, exactly a `status.json` row, in manifest order, with every key present (`id`, `name`, `stage`, `family`, `family_name`, `types`, `themes`, `door`, `featured`, `companion_of`, `role`, `visibility`, `headline`, `last`, `last_headline`, `last_date`, `next`, `holdup`, `blocked`, `as_of`, `age_days`, `stale`, `last_updated`, `contract_issues`). No `_keisaku`; provenance stays in `work_state`. Beside the rows: `families` (each family as the manifest declares it, with the links its companions put on it), `drift`, `counts` (`records`, `works` for the rows, `edges`, `drift`), and `generated_at`.
 
 Every project is derived fresh. That differs from `status.json`, which lays the live hot layer over the persisted cold record. Every hot field agrees for the same input; the cold fields (`last_updated`, and `stale`, which reads it) can differ where a project's `.keisaku.json` lags its git history, and there the overview is the current one.
 

@@ -1,0 +1,26 @@
+<header class="app-header">
+  <span class="app-name">警策 keisaku</span>
+  <nav class="app-nav" aria-label="keisaku">
+    {% for href, label in [('/', 'Projects'), ('/desk', 'Bulk edit'), ('/families', levels.words('family'))] %}
+    <a href="{{ href }}"{% if location == href %} aria-current="page"{% endif %}{% if location == '/' and href == '/desk' %} data-edit-only{% if not edit_mode %} hidden{% endif %}{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>
+  <div class="app-actions">
+    {% if location == '/' %}
+    <form action="/" method="get" id="project-mode" aria-label="Project mode">
+      <div role="group" aria-label="Project mode">
+        <button type="submit" name="mode" value="view" aria-pressed="{{ 'false' if edit_mode else 'true' }}">View</button>
+        <button type="submit" name="mode" value="edit" aria-pressed="{{ 'true' if edit_mode else 'false' }}">Edit</button>
+      </div>
+    </form>
+    <form action="/" method="get">
+      <input id="reread-mode" type="hidden" name="mode" value="edit"{% if not edit_mode %} disabled{% endif %}>
+      <button class="reread-button" type="submit" name="reread" value="1" title="Read every project's files again now">Read again</button>
+    </form>
+    {% endif %}
+    <div id="theme-toggle" role="group" aria-label="Color theme" hidden>
+      <button type="button" data-theme-choice="light" aria-pressed="false">Light</button>
+      <button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
+    </div>
+  </div>
+</header>

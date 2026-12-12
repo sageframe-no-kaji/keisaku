@@ -8,7 +8,7 @@ from typing import Any
 
 from conftest import make_project, write_state
 from keisaku.ingest.closeout import is_closeout_issue
-from keisaku.manifest import FamilyEntry, KeisakuManifest, ProjectEntry
+from keisaku.manifest import FamilyEntry, KeisakuManifest, ProjectEntry, ThemeEntry
 from keisaku.models import SPEC_VERSION, StateBlock, WorkRecord
 from keisaku.status_projection import (
     STATUS_FIELDS,
@@ -102,7 +102,10 @@ def test_the_row_key_order() -> None:
         "stage",
         "family",
         "family_name",
+        "types",
+        "themes",
         "door",
+        "featured",
         "companion_of",
         "role",
         "visibility",
@@ -319,6 +322,32 @@ def test_rows_carry_the_family_name_door_and_companion_pair(tmp_path: Path) -> N
     )
     assert (rows["web"]["companion_of"], rows["web"]["role"]) == ("family:lamps", "informational")
     assert rows["site"]["visibility"] == rows["web"]["visibility"] == "private"
+
+
+def test_rows_carry_the_tag_levels_and_a_companion_takes_its_parents(tmp_path: Path) -> None:
+    app = make_project(tmp_path, "app")
+    _persisted(app, types=["tool"], themes=["light", "stray"], featured=True)
+    site = make_project(tmp_path, "site")
+    _persisted(site, types=["tool"])
+    web = tmp_path / "web"
+    web.mkdir()
+    manifest = KeisakuManifest(
+        projects=[
+            ProjectEntry(path=app),
+            ProjectEntry(path=site, companion_of="app", role="sales"),
+            ProjectEntry(path=web),
+        ],
+        types={"tool": "Tool"},
+        themes={"light": ThemeEntry(label="Light")},
+    )
+    rows = {row["id"]: row for row in _rows(manifest)}
+    assert (rows["app"]["types"], rows["app"]["themes"], rows["app"]["featured"]) == (
+        ["tool"],
+        ["light"],  # an undeclared id is dropped
+        True,
+    )
+    assert (rows["site"]["types"], rows["site"]["themes"]) == (["tool"], ["light"])
+    assert (rows["web"]["types"], rows["web"]["themes"], rows["web"]["featured"]) == ([], [], None)
 
 
 # ── the cold readers ─────────────────────────────────────────────────────────

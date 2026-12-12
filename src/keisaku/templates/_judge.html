@@ -1,0 +1,55 @@
+{# One project's judge form. The Projects page renders it at the foot of an
+   open line in edit mode; POST /work/{id}/judge and /work/{id}/links/role
+   return it alone, read again, with `saved` (the note) or `error` (the
+   refusal, status 422). Each control posts on change and names the field it
+   changed (hx-vals); the form is its own target. #}
+{% from "_visibility.html" import visibility_select, prominent_tick with context %}
+{% set post = 'hx-post="/work/' ~ j.id ~ '/judge" hx-trigger="change"' %}
+{% set endpoint = '/work/' ~ j.id ~ '/judge' %}
+<form class="judge" id="judge-{{ j.id }}" hx-target="this" hx-swap="outerHTML">
+<div class="jrow">
+{% if j.edit_home != "read-only" %}
+<label>Visibility {{ visibility_select(j.visibility, 'visibility', j.name, endpoint, j.companion_of) }}</label>
+{% if not j.companion_of %}{{ prominent_tick(j.visibility, j.prominent, 'prominent', j.name, endpoint) }}{% endif %}
+<label>Importance <input type="number" min="1" max="10" name="importance" value="{{ j.importance if j.importance is not none else '' }}" {{ post|safe }} hx-vals='{"field":"importance"}'></label>
+{% if door_options or j.door %}
+<label>{{ levels.word('door') }} <select name="door" aria-label="{{ j.name }} {{ levels.lower('door') }}" {% if j.companion_of and not j.companion_of.startswith('family:') %}disabled title="{{ levels.word('door') }} from {{ j.companion_of }}"{% else %}{{ post|safe }} hx-vals='{"field":"door"}'{% endif %}>
+<option value=""{{ ' selected' if not j.door else '' }}>none</option>
+{% for id, label in door_options %}
+<option value="{{ id }}"{{ ' selected' if j.door == id else '' }}>{{ label }}</option>
+{% endfor %}
+{% if j.door and j.door not in door_options | map('first') | list %}
+<option value="{{ j.door }}" selected>{{ j.door }} (not declared)</option>
+{% endif %}
+</select></label>
+<label title="May introduce its {{ levels.lower('door') }}">Introduces its {{ levels.lower('door') }} <input type="checkbox" name="featured" value="true"{% if j.featured %} checked{% endif %} {{ post|safe }} hx-vals='{"field":"featured"}'></label>
+{% endif %}
+<label>Availability <select name="availability" {{ post|safe }} hx-vals='{"field":"availability"}'>
+<option value="">—</option>
+{% for opt in availability_options %}
+<option value="{{ opt }}"{{ ' selected' if j.availability == opt else '' }}>{{ opt }}</option>
+{% endfor %}
+</select></label>
+<label>In production <select name="in_production" {{ post|safe }} hx-vals='{"field":"in_production"}'>
+<option value="true"{{ ' selected' if j.in_production == true else '' }}>in production</option>
+<option value="false"{{ ' selected' if j.in_production == false else '' }}>not in production</option>
+<option value=""{{ ' selected' if j.in_production is none else '' }}>automatic ({{ 'in production' if j.in_production_shown == true else ('not in production' if j.in_production_shown == false else 'unknown') }})</option>
+</select></label>
+{% else %}<span>Read-only project: keisaku never writes into its folder.</span>{% endif %}
+{% if error %}<span class="rowerr" role="alert">{{ error }}</span>{% elif saved %}<span class="flash" role="status">saved ✓</span>{% endif %}
+</div>
+{% set editable_links = j.links if j.edit_home == "source" else j.links | selectattr("via") | list %}
+{% if editable_links %}
+<div class="links">
+{% for link in editable_links %}
+<div class="jlink"><span class="jl">{{ link.label }}</span>{% if link.url %}<span class="ju">{{ link.url }}</span>{% endif %}
+<select name="{{ link.slot }}" hx-post="/work/{{ j.id }}/links/role" hx-trigger="change" hx-vals="{{ link.vals }}" aria-label="{{ link.label }} role">
+{% if not link.via %}<option value="">—</option>{% endif %}
+{% for role in roles %}
+<option value="{{ role }}"{{ ' selected' if link.role == role else '' }}>{{ role }}</option>
+{% endfor %}
+</select>{% if link.via %}<span class="jvia">from {{ link.via_name or link.via }}, a {{ levels.lower('companion') }} (written to the manifest)</span>{% endif %}</div>
+{% endfor %}
+</div>
+{% endif %}
+</form>

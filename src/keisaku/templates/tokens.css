@@ -1,0 +1,37 @@
+/* keisaku's design tokens: every color and font stack the dashboard uses, in
+   one place. Included by the dashboard's shell (web/templates/base.html) and
+   the Projects page (templates/status.html). This file is read as a Jinja
+   template, so it must never contain a Jinja delimiter (two opening braces,
+   a brace and a percent sign, or a brace and a hash). */
+:root {
+  color-scheme:light;
+  --ground:#f6f7f4; --surface:#ffffff; --surface-2:#eef0ec; --text:#191c19;
+  --muted:#6b736b; --faint:#99a199; --border:#e3e6e0;
+  --accent:#1f9d63; --accent-soft:rgba(31,157,99,.12); --accent-line:rgba(31,157,99,.34);
+  --amber:#a9711b; --amber-soft:rgba(169,113,27,.12); --red:#c14b45; --red-soft:rgba(193,75,69,.12);
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme:dark;
+    --ground:#0b0d0c; --surface:#131614; --surface-2:#1a1e1b; --text:#e7eae6;
+    --muted:#8b948c; --faint:#59625a; --border:#232823;
+    --accent:#3ecf8e; --accent-soft:rgba(62,207,142,.13); --accent-line:rgba(62,207,142,.30);
+    --amber:#d6a03f; --amber-soft:rgba(214,160,63,.13); --red:#e0655f; --red-soft:rgba(224,101,95,.14);
+  }
+}
+:root[data-theme="light"] {
+  color-scheme:light;
+  --ground:#f6f7f4; --surface:#ffffff; --surface-2:#eef0ec; --text:#191c19;
+  --muted:#6b736b; --faint:#99a199; --border:#e3e6e0;
+  --accent:#1f9d63; --accent-soft:rgba(31,157,99,.12); --accent-line:rgba(31,157,99,.34);
+  --amber:#a9711b; --amber-soft:rgba(169,113,27,.12); --red:#c14b45; --red-soft:rgba(193,75,69,.12);
+}
+:root[data-theme="dark"] {
+  color-scheme:dark;
+  --ground:#0b0d0c; --surface:#131614; --surface-2:#1a1e1b; --text:#e7eae6;
+  --muted:#8b948c; --faint:#59625a; --border:#232823;
+  --accent:#3ecf8e; --accent-soft:rgba(62,207,142,.13); --accent-line:rgba(62,207,142,.30);
+  --amber:#d6a03f; --amber-soft:rgba(214,160,63,.13); --red:#e0655f; --red-soft:rgba(224,101,95,.14);
+}

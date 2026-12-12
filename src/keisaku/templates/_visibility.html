@@ -1,0 +1,18 @@
+{# The visibility control: private or public, and, for a public project, the
+   prominent tick. A companion never enters the feed by itself (its link goes
+   on its parent), so its control is shown disabled. `post` carries the
+   attributes that send a change; `name` is the form field each control
+   fills. #}
+{% macro visibility_select(selected, name, work_name, endpoint, companion=None, target=None) -%}
+<select class="inp" name="{{ name }}" aria-label="{{ work_name }} visibility"
+  {% if companion %}disabled title="A {{ levels.lower('companion') }} is shown through {{ companion }}"{% else %}hx-post="{{ endpoint }}" hx-trigger="change" hx-vals='{"field":"visibility"}'{% if target %} hx-target="{{ target }}" hx-swap="innerHTML"{% endif %}{% endif %}>
+  {% if companion %}<option selected>Shown through {{ companion }}</option>{% else %}
+  {% for value, label in [('private', 'Private'), ('public', 'Public')] %}
+  <option value="{{ value }}"{{ ' selected' if selected == value else '' }}>{{ label }}</option>
+  {% endfor %}
+  {% endif %}
+</select>
+{%- endmacro %}
+{% macro prominent_tick(selected, prominent, name, work_name, endpoint, target=None) -%}
+{% if selected == 'public' %}<label class="tick" title="Unticked, the project is in the feed but not prominent">Prominent <input type="checkbox" name="{{ name }}" value="true"{% if prominent is not false %} checked{% endif %} hx-post="{{ endpoint }}" hx-trigger="change" hx-vals='{"field":"prominent"}'{% if target %} hx-target="{{ target }}" hx-swap="innerHTML"{% endif %} aria-label="{{ work_name }} prominent"></label>{% endif %}
+{%- endmacro %}

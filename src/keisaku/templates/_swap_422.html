@@ -1,0 +1,5 @@
+{# A refused write answers 422 with the fragment that explains it. HTMX swaps
+   no error response by default; this page-level setting (not a script) swaps
+   422 and leaves every other error response unswapped. Used by every page
+   that edits. #}
+<meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"422","swap":true,"error":false},{"code":"[45]..","swap":false,"error":true},{"code":"...","swap":false}]}'>
