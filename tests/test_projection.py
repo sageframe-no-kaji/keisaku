@@ -196,6 +196,8 @@ def test_absent_fields_stay_absent() -> None:
         ("https://token@git.example.org/x", False),
         ("https://:secret@git.example.org/x", False),
         ("https:///no-host", False),
+        ("https://git.example.org/x?private_token=k", False),
+        ("https://[unclosed/x", False),
     ],
 )
 def test_the_remote_crosses_only_as_a_public_address(remote: str, crosses: bool) -> None:

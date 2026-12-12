@@ -13,6 +13,7 @@ import re
 import subprocess
 import tomllib
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 from keisaku.ingest.closeout import without_state_summary
 from keisaku.models import Link
@@ -274,10 +275,29 @@ _DEPLOY_MARKERS = re.compile(
 _BADGE_HOSTS = re.compile(r"shields\.io|badge", re.IGNORECASE)
 
 
+def _public_link_url(url: str) -> str | None:
+    """A README link's address as a derived link may carry it, or None when
+    it cannot be carried. User information is credentials by definition, so
+    it is dropped and the host and path kept. A query, or a fragment shaped
+    like one (`#access_token=...`), cannot be told apart from a key, so a
+    link that carries one is not derived at all: the operator can still
+    author it as a judgment.
+    """
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return None
+    if not parts.hostname or parts.query or "=" in parts.fragment or "?" in url:
+        return None
+    host = parts.netloc.rpartition("@")[2]
+    return urlunsplit((parts.scheme, host, parts.path, "", parts.fragment))
+
+
 def _links(repo_root: Path) -> list[Link]:
     """Marker-gated README links, in README order, the first canonical. Bare
     URLs, documentation links, and badges derive nothing: a wrong link in a
-    public feed is worse than an absent one.
+    public feed is worse than an absent one. Each address passes through
+    `_public_link_url` before it is kept.
     """
     readme = _read_text(repo_root / "README.md")
     if readme is None:
@@ -291,9 +311,11 @@ def _links(repo_root: Path) -> list[Link]:
             segment_start = match.end()
             if _BADGE_HOSTS.search(url):
                 continue
-            marked = _DEPLOY_MARKERS.search(text) or _DEPLOY_MARKERS.search(preceding)
-            if marked and all(entry.url != url for entry in found):
-                found.append(Link(label=_MD_MARKS.sub("", text).strip(), url=url))
+            if not (_DEPLOY_MARKERS.search(text) or _DEPLOY_MARKERS.search(preceding)):
+                continue
+            address = _public_link_url(url)
+            if address is not None and all(entry.url != address for entry in found):
+                found.append(Link(label=_MD_MARKS.sub("", text).strip(), url=address))
     return found
 
 
@@ -329,24 +351,50 @@ _GITHUB_REMOTE = re.compile(
     rf"|https?://(?:[^@/\s]+@)?(?i:github\.com)/)"  # http(s)://[userinfo@]github.com/
     rf"{_OWNER_REPO}$"
 )
-_URL_USERINFO = re.compile(r"^(?P<scheme>https?://)[^@/\s]+@")
+
+
+def _without_secrets(remote: str) -> str | None:
+    """A URL-form remote (`scheme://...`) without the parts that can carry a
+    secret: the query and the fragment always (a repository's address is
+    its host and path), the user information of an http(s) address (a token
+    often stands there alone), and the password of any other. Any other
+    remote form (scp-style, a local path) has no slot for a secret and is
+    returned as written. None when a URL-form remote cannot be read as one.
+    """
+    if "://" not in remote:
+        return remote
+    try:
+        parts = urlsplit(remote)
+    except ValueError:
+        return None
+    userinfo, at, host = parts.netloc.rpartition("@")
+    if at and parts.scheme in {"http", "https"}:
+        netloc = host
+    elif at:
+        netloc = f"{userinfo.partition(':')[0]}@{host}"
+    else:
+        netloc = host
+    return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
 
 
 def public_repo_url(remote: str | None) -> str | None:
     """The public address for a git remote: `https://github.com/<owner>/<repo>`.
 
-    A GitHub remote in any form (an alias that plainly names GitHub,
-    scp-style, ssh://, http(s) with or without credentials) normalises to the
-    https shape, without `.git`. Anything else is recorded as written, except
-    that an http(s) URL loses its userinfo: a token in a remote must never
-    reach a state file or the feed.
+    The remote first loses every part that can carry a secret
+    (`_without_secrets`): a token in a remote must never reach a state file
+    or the feed. A GitHub remote in any form (an alias that plainly names
+    GitHub, scp-style, ssh://, http(s)) then normalises to the https shape,
+    without `.git`. Anything else is recorded as it then stands.
     """
     if remote is None:
         return None
-    match = _GITHUB_REMOTE.match(remote)
+    cleaned = _without_secrets(remote)
+    if cleaned is None:
+        return None
+    match = _GITHUB_REMOTE.match(cleaned)
     if match:
         return f"https://github.com/{match['owner']}/{match['name']}"
-    return _URL_USERINFO.sub(r"\g<scheme>", remote)
+    return cleaned
 
 
 def derive_repo_fields(repo_root: Path) -> dict[str, object]:

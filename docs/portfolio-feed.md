@@ -23,7 +23,8 @@ The feed is built by keeping, not by removing: only what the record schema class
 - **Provenance.** Not keisaku's `_keisaku` block: generator, sources, recorded defaults, contract issues.
 - **Operational edges.** Not `consumes_spec_of`, `part_of`, `feeds`, or the companion edges. Every relationship in the feed is narrative.
 - **Anything outside the feed.** No relationship whose target is not a work in the feed. No `articulated_in` naming a project not in the feed. No family lead not in the feed. No door or family no work in the feed uses.
-- **A private address.** A project's `repo` appears only as an `http`/`https` address with a host and no credentials. A remote kept as written (an SSH or scp-style address, a local path) stays private.
+- **A private address.** A project's `repo` appears only as an `http`/`https` address with a host, no credentials, and no query. A remote kept as written (an SSH or scp-style address, a local path) stays private.
+- **Credentials in a derived address.** Keisaku derives two kinds of address on its own: the repository's remote and the links a README marks as live or demo. Neither carries credentials: the remote loses its query, its fragment, and any user information or password, and a README link loses its user information, or is not derived at all when it carries a query or a parameter-shaped fragment. A link the operator writes as a judgment is carried as written.
 - **The operator's ledger.** No edge list, no drift report, no file paths.
 
 ## The envelope

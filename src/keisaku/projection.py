@@ -15,9 +15,12 @@ remove:
   only narrative edges cross, only when their target is in the feed, and an
   `articulated_in` crosses only when it names a project in the feed. The
   `edge_class` discriminator is dropped; every edge in the feed is narrative.
-- **The remote.** `repo` crosses only as an http(s) address with a host. A
-  remote kept as written (an SSH or scp-style address, a local path) can name
-  a private host or a home folder, so it stays in the private projections.
+- **The remote.** `repo` crosses only as an http(s) address with a host,
+  no credentials, and no query. A remote kept as written (an SSH or
+  scp-style address, a local path) can name a private host or a home
+  folder, so it stays in the private projections. The harvesters already
+  strip credentials from every address they derive (`ingest/repo.py`);
+  this check is the feed's own.
 - **The envelope.** The labels and the type and theme vocabularies cross
   whole. A door or a family crosses only when a project in the feed uses it,
   and a family's lead only when the lead is in the feed.
@@ -42,14 +45,18 @@ def public_fields() -> set[str]:
 
 
 def is_public_address(url: str) -> bool:
-    """Whether a URL is an address anyone can follow: http(s), a host, and
-    no credentials."""
-    parts = urlsplit(url)
+    """Whether a URL is an address anyone can follow: http(s), a host, no
+    credentials, and no query (where a key can travel)."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
     return (
         parts.scheme in {"http", "https"}
         and bool(parts.hostname)
         and parts.username is None
         and parts.password is None
+        and not parts.query
     )
 
 
