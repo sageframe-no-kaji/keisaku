@@ -24,7 +24,7 @@ def _manifest(*roots: Path) -> KeisakuManifest:
 
 def test_the_drift_report_flattens_in_report_order() -> None:
     drift = DriftReport(missing=["m"], stale=["s"], contract_flags=["c"], graph=["g"])
-    drift.tree_issues.append("t")
+    drift.levels.append("t")
     assert drift.items() == ["m", "s", "c", "t", "g"]
     assert drift.dump()["graph"] == ["g"]
 
