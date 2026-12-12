@@ -18,7 +18,7 @@ The feed is built by keeping, not by removing: only what the record schema class
 - **A project that is not public.** A project enters the feed only when its `visibility` judgment says `public`. A project nobody has judged is private. A read-only project carries no judgments, so it is always private.
 - **A companion as a work.** A companion (a site that sells, demos, or explains another project or a family) never appears as a work of its own. Its link appears, on its parent or on its family.
 - **Two works with one id.** When two records carry the same id, neither is published until one is renamed. The operator's drift report says so.
-- **The hot layer.** Nothing from any project's state-summary block: not the stage (which crosses only as the coarse `status_bucket`), not what was completed, not what is next, not a holdup or a `BLOCKED:` line, not the headline derived from them, not the `as_of` date.
+- **The hot layer.** Nothing from any project's state-summary block: not the stage (which crosses only as the coarse `status_bucket`), not what was completed, not what is next, not a holdup or a `BLOCKED:` line, not the headline derived from them, not the `as_of` date. That holds when the block is kept in the README or the description file: the readers of those files take the block out before they derive a name, a link, or a description.
 - **Private judgments.** Not `visibility` itself, not `usage` (who uses a project; it crosses only as the coarse `in_production`), not the companion relation.
 - **Provenance.** Not keisaku's `_keisaku` block: generator, sources, recorded defaults, contract issues.
 - **Operational edges.** Not `consumes_spec_of`, `part_of`, `feeds`, or the companion edges. Every relationship in the feed is narrative.

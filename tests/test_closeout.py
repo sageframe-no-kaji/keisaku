@@ -19,6 +19,7 @@ from keisaku.ingest.closeout import (
     is_closeout_issue,
     load_state_block,
     parse_state_summary,
+    without_state_summary,
 )
 
 _WELL_FORMED = """**STATE-SUMMARY**
@@ -484,3 +485,35 @@ def test_c9_future_mtime_is_flagged_not_clamped(tmp_path: Path) -> None:
     assert parse.block is not None
     assert parse.block.as_of == future.isoformat()  # the value still flows
     assert parse.issues == [f"as_of-in-future: {future.isoformat()}"]
+
+
+# ── Taking a block out of a file read for public fields ──────────────────────
+
+
+def test_without_state_summary_takes_out_exactly_the_block_c2() -> None:
+    text = (
+        "Before.\n"
+        "**STATE-SUMMARY**\n"
+        "- **COMPLETED** — private one.\n"
+        "  private wrapped.\n"
+        "\n"
+        "- **Unknown** — private two.\n"
+        "After.\n"
+    )
+    stripped = without_state_summary(text)
+    assert stripped == "Before.\n\nAfter.\n"  # the two paragraphs stay apart
+    block, _ = parse_state_summary(text)
+    assert block is not None and block.last == "private one. private wrapped."
+
+
+def test_without_state_summary_takes_out_every_block_and_the_token_line() -> None:
+    text = (
+        "Intro **STATE-SUMMARY** inline.\n- **NEXT** — one.\n# Heading\n"
+        "**STATE-SUMMARY**\n- **NEXT** — two.\n"
+    )
+    assert without_state_summary(text) == "\n# Heading\n\n"
+
+
+def test_without_state_summary_leaves_text_without_a_token_alone() -> None:
+    text = "# Title\n\n- **NEXT** — not a block without its token.\n"
+    assert without_state_summary(text) is text

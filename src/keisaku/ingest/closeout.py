@@ -73,6 +73,43 @@ class ContractParse:
     source: Path | None
 
 
+def _run_length(lines: list[str]) -> int:
+    """C2: how many of `lines`, the lines after a token's own line, belong to
+    the block's bullet run. The run takes bullets, blank lines, and indented
+    lines, and ends at the first flush-left line that is not a bullet."""
+    for index, line in enumerate(lines):
+        if not (_BULLET.match(line) or not line.strip() or line[0] in " \t"):
+            return index
+    return len(lines)
+
+
+def without_state_summary(text: str) -> str:
+    """`text` with every state-summary block taken out: each token's line and
+    the bullet run after it (C2) become one blank line, so the paragraphs on
+    either side stay apart. Everything else is returned as written.
+
+    A block is private wherever it is kept, and a project may keep it in a
+    file keisaku also reads for public fields: a README or a description
+    named as the block's home, or a file that links to the Kamae 6. Every
+    such reader takes its text through here, so no part of a block can
+    become a name, a link, a description, or a tag.
+    """
+    if _TOKEN not in text:
+        return text
+    lines = text.splitlines(keepends=True)
+    kept: list[str] = []
+    index = 0
+    while index < len(lines):
+        if _TOKEN in lines[index]:
+            after = [line.rstrip("\r\n") for line in lines[index + 1 :]]
+            index += 1 + _run_length(after)
+            kept.append("\n")
+            continue
+        kept.append(lines[index])
+        index += 1
+    return "".join(kept)
+
+
 def _block_values(text: str) -> tuple[dict[str, str], list[str]] | None:
     """Extract the first block's labeled values per C1 to C3, or None when the
     token is absent. Returns (label to joined value, issues).
@@ -88,7 +125,8 @@ def _block_values(text: str) -> tuple[dict[str, str], list[str]] | None:
     order_seen: list[str] = []
     current: list[str] | None = None
     # Lines after the token's own line; C2 scopes parsing to this bullet run.
-    for line in text.split(_TOKEN, 1)[1].splitlines()[1:]:
+    after = text.split(_TOKEN, 1)[1].splitlines()[1:]
+    for line in after[: _run_length(after)]:
         matched = _BULLET.match(line)
         if matched:
             label = matched.group(1).strip()
@@ -103,11 +141,8 @@ def _block_values(text: str) -> tuple[dict[str, str], list[str]] | None:
             # wrapped continuation.
             current = None
             continue
-        if line[0] in " \t":
-            if current is not None:
-                current.append(line.strip())  # C2: wrapped-line continuation
-            continue
-        break  # C2: a flush-left line that is not a contract bullet ends the block
+        if current is not None:
+            current.append(line.strip())  # C2: wrapped-line continuation
 
     canonical_positions = [_CANONICAL_ORDER.index(label) for label in order_seen]
     if canonical_positions != sorted(canonical_positions):

@@ -9,7 +9,9 @@ never show: hot state in every Kamae 6 with planted text, a `BLOCKED:`
 holdup, an authored headline, `usage`, operational edges, a private project,
 an unjudged project, a read-only project with a planted state file, a
 companion with a hand-planted `visibility: public`, and a remote that names a
-private host.
+private host. Two public projects keep their state-summary block in a file
+the cold harvesters also read for public fields: one in its description, one
+in its README.
 
 The boundary is tested twice. Once here over the files on disk: the
 serialised `public.json` is searched for every planted string as well as
@@ -45,8 +47,12 @@ MANIFEST = """\
 version: 1
 projects:
   - path: lantern
+  # wick keeps its block in its description, lantern-viewer in its README:
+  # the files the cold harvesters read for public fields.
   - path: wick
+    contract_path: metadata/description.md
   - path: lantern-viewer
+    contract_path: README.md
   - path: lantern-site
     companion_of: lantern
     role: sales
@@ -92,7 +98,7 @@ families:
 
 # Every project's Kamae 6 carries text found nowhere else; the feed may show
 # none of it. `-zq` is the mark the sweep searches for.
-HOT = ("completed", "next", "holdup")
+HOT = ("completed", "next", "holdup", "link")
 
 
 def _hot(name: str, part: str) -> str:
@@ -129,6 +135,22 @@ def _plant(root: Path, **fields: Any) -> None:
     path.write_text(json.dumps(envelope, indent=2) + "\n", "utf-8")
 
 
+def _block(name: str) -> str:
+    """A project's block as its Kamae 6 would hold it, every value planted."""
+    return (
+        "**STATE-SUMMARY**\n"
+        f"- **COMPLETED** — {_hot(name, 'completed')}\n"
+        f"- **NEXT** — {_hot(name, 'next')} at [live demo](https://{_hot(name, 'link')}.example)\n"
+        f"- **ACTION ITEMS / BLOCKS** — {_hot(name, 'holdup')}\n"
+        "- **PROJECT LIFECYCLE** — dev\n"
+    )
+
+
+# Public prose kept in the same files as a block, which the feed does carry.
+WICK_DESCRIPTION = "A wick that trims itself."
+VIEWER_LINK = "https://viewer.example"
+
+
 @pytest.fixture
 def body(tmp_path: Path) -> Path:
     for name in PROJECTS:
@@ -141,6 +163,18 @@ def body(tmp_path: Path) -> Path:
             holdup=f"BLOCKED: {holdup}" if name == "lantern" else holdup,
             stage="production" if name == "lantern" else "dev",
         )
+    # The two blocks that live in cold sources. Their Kamae 6 files are not
+    # read (a declared contract_path is authoritative), so they hold nothing.
+    for name in ("wick", "lantern-viewer"):
+        write_k6(tmp_path / name)
+    (tmp_path / "wick" / "metadata").mkdir()
+    (tmp_path / "wick" / "metadata" / "description.md").write_text(
+        f"{WICK_DESCRIPTION}\n\n{_block('wick')}", "utf-8"
+    )
+    (tmp_path / "lantern-viewer" / "README.md").write_text(
+        f"# Lantern-Viewer\n\n{_block('lantern-viewer')}\nLive demo: [viewer]({VIEWER_LINK})\n",
+        "utf-8",
+    )
     git(tmp_path / "wick", "remote", "set-url", "origin", "git@git.internal.lan:team/wick.git")
     # The companion's own live link, which its parent carries in every projection.
     (tmp_path / "lantern-site" / "README.md").write_text(
@@ -298,6 +332,9 @@ def test_the_feed_holds_only_public_projects_and_public_fields(body: Path) -> No
     ]
     assert "repo" not in public["works"][1]  # the private host's remote stays private
     assert public["works"][2]["prominent"] is False
+    # Public prose that shares a file with a block still crosses.
+    assert public["works"][1]["short_description"] == WICK_DESCRIPTION
+    assert public["works"][2]["links"] == [{"label": "viewer", "url": VIEWER_LINK}]
 
 
 def test_the_feed_envelope_lists_only_what_its_works_use(body: Path) -> None:
@@ -362,6 +399,11 @@ def test_the_private_projections_still_carry_what_the_feed_withholds(body: Path)
     status = (out / "status.json").read_text("utf-8")
     for planted in (_hot("lantern", "next"), "private-headline-zq", "git.internal.lan"):
         assert planted in full
+    # The blocks kept in a description and a README were parsed from there.
+    works = {work["id"]: work for work in json.loads(full)["works"]}
+    for name in ("wick", "lantern-viewer"):
+        assert works[name]["state"]["last"] == _hot(name, "completed")
+        assert _hot(name, "link") in works[name]["state"]["next"]
     assert _hot("lantern", "holdup") in status and "cinder" in status
 
 

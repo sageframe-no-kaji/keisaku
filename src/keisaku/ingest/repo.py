@@ -14,6 +14,7 @@ import subprocess
 import tomllib
 from pathlib import Path
 
+from keisaku.ingest.closeout import without_state_summary
 from keisaku.models import Link
 
 _H1 = re.compile(r"^#\s+(.*\S)\s*$", re.MULTILINE)
@@ -33,9 +34,12 @@ def kebab(name: str) -> str:
 
 
 def _read_text(path: Path) -> str | None:
-    """File text, or None when absent or unreadable: sources degrade, never raise."""
+    """A cold source's text, or None when absent or unreadable: sources
+    degrade, never raise. Any state-summary block in it is taken out first:
+    the block is private wherever it is kept, and every field this ingest
+    derives is public."""
     try:
-        return path.read_text(encoding="utf-8")
+        return without_state_summary(path.read_text(encoding="utf-8"))
     except OSError:
         return None
 

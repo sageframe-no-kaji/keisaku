@@ -11,7 +11,7 @@ Keisaku's hot layer reads exactly one thing per project: **a state-summary block
 
 **Relationship to the Ho System.** The Ho System defines the block on its side: every ho close and every session end refreshes it, and the project's Kamae 6 State Memory (`ho-process/kamae-6-<slug>-state-memory.md`) is its fixed home. The Kamae 6 is therefore the usual instance of this contract, not its definition. A project that keeps its block elsewhere satisfies the contract by declaring the file in its manifest entry (C8). If the Ho System changes the block's shape, this document and its parser are what must change with it.
 
-**Privacy.** Everything read under this contract is private-face: `state.*` feeds the dashboard, the command line, and agents, never the portfolio feed. `stage` reaches the feed only as the coarse `status_bucket`.
+**Privacy.** Everything read under this contract is private-face: `state.*` feeds the dashboard, the command line, and agents, never the portfolio feed. `stage` reaches the feed only as the coarse `status_bucket`. The block stays private wherever it is kept. Keisaku also reads some of a project's files for public fields: the README for the name and links, `metadata/description.md` for the descriptions, the licence and the package manifests for the licence, stack, and tags. Each of those readers takes every block out of the file first (the token's line and its bullet run, per C2), so a `contract_path` that names one of those files, or a file that links to the Kamae 6, gives the block's text to the hot layer alone.
 
 ## The clauses
 
