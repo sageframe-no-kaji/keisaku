@@ -88,8 +88,8 @@ async def require_trusted_request(request: Request) -> None:
     if len(hosts) != 1 or not trusted_authority(hosts[0], request.app.state.editor_hosts):
         raise HTTPException(
             status_code=403,
-            detail="Open the dashboard at the address it was started on, such as "
-            "http://127.0.0.1 with its port.",
+            detail="Open the dashboard at the address it was started on: 127.0.0.1 and its "
+            "port, unless keisaku serve was given another --host.",
         )
     if request.method in {"GET", "HEAD", "OPTIONS"}:
         return

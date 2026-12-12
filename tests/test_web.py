@@ -222,7 +222,7 @@ def test_a_request_for_another_host_name_is_refused_even_to_read(
     for path in ("/", "/desk", "/work/lantern", "/families", "/static/htmx.min.js"):
         r = app_client.get(path, headers={"host": host})
         assert r.status_code == 403, path
-        assert "Lantern" not in r.text
+        assert "Lantern" not in r.text and "the address it was started on" in r.text
 
 
 @pytest.mark.parametrize(
