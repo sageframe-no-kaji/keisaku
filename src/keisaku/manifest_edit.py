@@ -652,7 +652,10 @@ def _project_item(doc: CommentedMap, manifest: KeisakuManifest, work_id: str) ->
     """The `projects:` item whose record carries `work_id`, found by the
     project's id the way every write finds its home (`live.home_entry`), and
     matched to the YAML by its declared path."""
-    entry = home_entry(manifest, work_id)
+    try:
+        entry = home_entry(manifest, work_id)
+    except ValueError as exc:
+        raise ManifestEditError(str(exc)) from exc
     if entry is None:
         raise ManifestEditError(f"{work_id!r} is not a project in the manifest")
     # The entry came from this very document, so its item is there.

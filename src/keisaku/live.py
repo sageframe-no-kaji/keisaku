@@ -82,18 +82,35 @@ def live_records(manifest: KeisakuManifest, drift: DriftReport) -> list[tuple[Wo
     return records
 
 
-def home_entry(manifest: KeisakuManifest, work_id: str) -> ProjectEntry | None:
-    """The manifest entry whose record carries `work_id`: where a write lands
-    is where the lookup looks. For a writable project that is its state file,
-    so a project not yet refreshed has no home; a read-only project's record
-    is derived. None for an unknown id.
+def home_entries(manifest: KeisakuManifest, work_id: str) -> list[ProjectEntry]:
+    """Every manifest entry with a record that carries `work_id`, in manifest
+    order: where a write would land is where the lookup looks. For a
+    writable project that is its state file, so a project not yet refreshed
+    has no home; a read-only project's record is derived.
     """
+    homes: list[ProjectEntry] = []
     for entry in manifest.projects:
         scratch = DriftReport()  # the lookup reports nothing; the feeds flag for themselves
-        for record, _ in load_entry_records(entry, scratch):
-            if record.id == work_id:
-                return entry
-    return None
+        if any(record.id == work_id for record, _ in load_entry_records(entry, scratch)):
+            homes.append(entry)
+    return homes
+
+
+def home_entry(manifest: KeisakuManifest, work_id: str) -> ProjectEntry | None:
+    """The one manifest entry whose record carries `work_id`, for a writer.
+    None for an unknown id. Raises ValueError when several entries carry it:
+    a write names only the id, so it cannot tell which home was meant, and
+    landing in the first would put the judgment on the wrong project.
+    """
+    homes = home_entries(manifest, work_id)
+    if len(homes) > 1:
+        raise ValueError(
+            f"{work_id!r} is the id of more than one project "
+            f"({', '.join(str(entry.path) for entry in homes)}). Give one of them another "
+            "id first: an `id` on its manifest entry, or, where an id judgment caused the "
+            "collision, the `id` in that project's .keisaku.json"
+        )
+    return homes[0] if homes else None
 
 
 def compose_live(manifest: KeisakuManifest) -> StatusAggregate:
@@ -107,18 +124,19 @@ def compose_live(manifest: KeisakuManifest) -> StatusAggregate:
 
 
 def compose_focused(manifest: KeisakuManifest, work_id: str) -> Aggregate:
-    """The single-project fast path: derive the project's home entry live,
-    read every other project from disk, then the view pipeline over the
+    """The single-project fast path: derive the project's home entries live
+    (more than one when the id collides, which the drift report flags), read
+    every other project from disk, then the view pipeline over the
     union. Sound because `relationships` is editorial: a sibling's state file
     carries its declared edges exactly as a live derivation would, and the
     siblings' derived fields are not what this call is for. An unknown id
     degrades to the plain persisted compose; the caller reports the miss.
     """
-    home = home_entry(manifest, work_id)
+    homes = home_entries(manifest, work_id)
     drift = DriftReport()
     origins: list[tuple[WorkRecord, str]] = []
     for entry in manifest.projects:
-        if home is not None and entry is home:
+        if any(entry is home for home in homes):
             origins.extend(live_entry_records(entry, drift))
         else:
             origins.extend(load_overlaid_records(entry, drift))

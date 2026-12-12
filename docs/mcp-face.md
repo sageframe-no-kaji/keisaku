@@ -94,7 +94,7 @@ Write one judgment into the project's state file, its one home. The ownership ma
 - **override** fields (`name`, `created`, `tags`, `links`, the descriptions, `in_production`, `headline`, …) accept writes: a judgment beats the derived default, and the derived default stays recorded in `_keisaku.derived_defaults`, so the difference is visible.
 - **derived** fields refuse writes. The refresh owns them, and a value written by hand would be overwritten.
 
-The manifest's rules apply too. Type, theme, and door ids must be ones the manifest declares, when it declares any; a project takes at most three types and three themes. A read-only project is never written. A companion takes no `visibility`, and a companion of a project takes its door, types, and themes from its parent.
+The manifest's rules apply too. Type, theme, and door ids must be ones the manifest declares, when it declares any; a project takes at most three types and three themes. A read-only project is never written. An id that more than one project carries is refused, because the write cannot tell which project was meant; give one of them another id first. A companion takes no `visibility`, and a companion of a project takes its door, types, and themes from its parent.
 
 `value` is JSON, so structured fields such as `relationships` take their full shape. `null` or an empty list withdraws the judgment, which is then absent until judged again. Values are validated through the full record model, so bounds and shapes are enforced (`importance` is 1 to 10; an edge must be a legal edge). The project must have a state file, so refresh it once before its first judgment. Returns the project's fresh `work_state`, the write included.
 
