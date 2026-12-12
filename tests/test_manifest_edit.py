@@ -1,0 +1,646 @@
+"""Round-trip writes to the manifest.
+
+The file is kept by hand and its comments are part of it, so every test here
+checks two things: the edit landed, and every comment line that should
+survive did, in the same order.
+"""
+
+import hashlib
+import re
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
+
+from keisaku import manifest_edit as me
+from keisaku.manifest import FamilyEntry, load_manifest
+
+# Comments in every place ruamel parks them: file head, before a key, between
+# block items, end-of-line on scalars and on flow sequences, full lines between
+# a family's keys, between families, after the last family, at the file's end.
+FIXTURE = """\
+# The manifest, a commented fixture.
+# projects: kept by hand
+projects:
+  # ── group one ──
+  - path: /r/alpha   # alpha note
+  - path: /r/beta
+  # ── group two ──
+  - path: /r/gamma
+families:
+  # the families block
+  - id: first
+    name: First
+    closeness: bonded
+    lead: alpha   # alpha leads
+    # between lead and members
+    members: [alpha]   # first's members
+    attached: [beta]
+    # between first and second
+  - id: second
+    name: Second
+    closeness: suite
+    members:
+      - gamma   # gamma note
+      - delta
+    # after delta
+  - id: empty
+    name: Empty
+    closeness: kindred
+    members: []   # nobody yet
+# after families
+version: 1   # the format
+# tail comment
+"""
+
+PROJECTS = {"alpha", "beta", "gamma", "delta", "eps"}
+
+# The example from the system design, verbatim.
+DESIGN_EXAMPLE = """\
+version: 1
+projects:
+  - path: ~/code/my-project
+  - path: ~/code/my-site
+    companion_of: my-project
+    role: informational
+  - path: ~/code/vendored-thing
+    read_only: true
+labels:
+  door: Section
+families: []
+doors: []
+types: {}
+themes: {}
+"""
+
+
+def comments(text: str) -> list[str]:
+    """Every comment in the text, in order, without its indentation."""
+    return [m.group(0).strip() for m in re.finditer(r"#[^\n]*", text)]
+
+
+def without(items: list[str], *dropped: str) -> list[str]:
+    out = list(items)
+    for item in dropped:
+        out.remove(item)
+    return out
+
+
+@pytest.fixture
+def manifest(tmp_path: Path) -> Path:
+    path = tmp_path / "keisaku.yaml"
+    path.write_text(FIXTURE, encoding="utf-8")
+    return path
+
+
+def family(path: Path, family_id: str) -> FamilyEntry:
+    return next(f for f in load_manifest(path).families if f.id == family_id)
+
+
+# ── the round trip ───────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("text", [FIXTURE, DESIGN_EXAMPLE, me.FRESH_MANIFEST])
+def test_round_trip_is_identity(text: str) -> None:
+    assert me.round_trip(text) == text
+
+
+# ── a fresh manifest, and registering a project ──────────────────────────────
+
+
+def test_new_manifest_writes_the_smallest_valid_manifest(tmp_path: Path) -> None:
+    path = tmp_path / "nested" / "config" / "keisaku.yaml"
+    manifest = me.new_manifest(path)
+    assert manifest.projects == [] and manifest.version == 1
+    assert path.read_text(encoding="utf-8") == me.FRESH_MANIFEST
+    assert load_manifest(path) == manifest
+    assert path.stat().st_mode & 0o777 == 0o644
+
+
+def test_new_manifest_refuses_to_overwrite(manifest: Path) -> None:
+    with pytest.raises(me.ManifestEditError, match="already exists"):
+        me.new_manifest(manifest)
+    assert manifest.read_text(encoding="utf-8") == FIXTURE
+
+
+def test_add_project_to_a_fresh_manifest(tmp_path: Path) -> None:
+    path = tmp_path / "keisaku.yaml"
+    me.new_manifest(path)
+    me.add_project(path, "lantern")
+    manifest = me.add_project(
+        path, "/abs/orchard", project_id="orchard", contract_path="docs/state.md", read_only=True
+    )
+    text = path.read_text(encoding="utf-8")
+    assert text.endswith(
+        "projects:\n  - path: lantern\n  - path: /abs/orchard\n    id: orchard\n"
+        "    contract_path: docs/state.md\n    read_only: true\n"
+    )
+    assert comments(text) == comments(me.FRESH_MANIFEST)
+    lantern, orchard = manifest.projects
+    assert lantern.root() == tmp_path / "lantern"  # relative to the manifest's folder
+    assert (orchard.id, orchard.read_only) == ("orchard", True)
+
+
+def test_add_project_keeps_every_comment_and_lands_after_the_last_entry(manifest: Path) -> None:
+    me.add_project(manifest, "~/code/eps")
+    text = manifest.read_text(encoding="utf-8")
+    assert comments(text) == comments(FIXTURE)
+    assert "  - path: /r/gamma\n  - path: ~/code/eps\nfamilies:\n" in text
+
+
+def test_add_project_seats_a_missing_projects_key(tmp_path: Path) -> None:
+    path = tmp_path / "keisaku.yaml"
+    path.write_text("version: 1   # v\n# then nothing\ntypes: {}\n", encoding="utf-8")
+    me.add_project(path, "/a")
+    assert path.read_text(encoding="utf-8") == (
+        "version: 1   # v\n# then nothing\nprojects:\n  - path: /a\ntypes: {}\n"
+    )
+    empty = tmp_path / "empty.yaml"
+    empty.write_text("", encoding="utf-8")
+    me.add_project(empty, "/a")
+    assert empty.read_text(encoding="utf-8") == "projects:\n  - path: /a\n"
+
+
+def test_add_project_refuses_a_registered_folder_or_id(manifest: Path, tmp_path: Path) -> None:
+    with pytest.raises(me.ManifestEditError, match="/r/alpha is already in the manifest"):
+        me.add_project(manifest, "/r/alpha/")
+    with pytest.raises(me.ManifestEditError, match="/r/beta already registers the id 'beta'"):
+        me.add_project(manifest, "/elsewhere/b", project_id="beta")
+    with pytest.raises(me.ManifestEditError, match="a project needs a path"):
+        me.add_project(manifest, "  ")
+    assert manifest.read_text(encoding="utf-8") == FIXTURE
+    (tmp_path / "lantern").mkdir()
+    relative = tmp_path / "keisaku.yaml"
+    relative.write_text(f"projects:\n  - path: {tmp_path}/lantern\n", encoding="utf-8")
+    with pytest.raises(me.ManifestEditError, match="already in the manifest"):
+        me.add_project(relative, "lantern")  # the same folder, written relative
+
+
+def test_add_project_validates_what_it_writes(manifest: Path) -> None:
+    with pytest.raises(me.ManifestEditError, match="already in the manifest"):
+        me.add_project(manifest, "/r/gamma")
+    me.add_project(manifest, "/r/eps", read_only=True)
+    assert load_manifest(manifest).projects[-1].read_only is True
+
+
+# ── each family judgment, and the comments around it ────────────────────────
+
+
+def test_create_appends_a_family_and_the_lines_after_it_stay_last(manifest: Path) -> None:
+    result = me.create_family(manifest, "new-one", "New One", "kindred")
+    assert [f.id for f in result.families] == ["first", "second", "empty", "new-one"]
+    text = manifest.read_text(encoding="utf-8")
+    assert comments(text) == comments(FIXTURE)
+    assert "  - id: new-one\n    name: New One\n    closeness: kindred\n    members: []\n" in text
+    assert text.index("id: new-one") < text.index("# after families")
+
+
+def test_create_without_closeness_writes_no_closeness_line(manifest: Path) -> None:
+    me.create_family(manifest, "plain", "Plain")
+    me.create_family(manifest, "blank", "Blank", "   ")
+    text = manifest.read_text(encoding="utf-8")
+    assert "  - id: plain\n    name: Plain\n    members: []\n" in text
+    assert "  - id: blank\n    name: Blank\n    members: []\n" in text
+    assert family(manifest, "plain").closeness is None
+
+
+def test_create_validates_id_name_and_uniqueness(manifest: Path) -> None:
+    for bad in ("New", "new_one", "-new", "new--one", ""):
+        with pytest.raises(me.ManifestEditError, match="kebab-case"):
+            me.create_family(manifest, bad, "N", "suite")
+    with pytest.raises(me.ManifestEditError, match="needs a name"):
+        me.create_family(manifest, "n", "   ", "suite")
+    with pytest.raises(me.ManifestEditError, match="already exists"):
+        me.create_family(manifest, "first", "Again", "suite")
+    assert manifest.read_text(encoding="utf-8") == FIXTURE
+
+
+def test_create_in_a_manifest_with_no_families_seats_the_key(tmp_path: Path) -> None:
+    path = tmp_path / "keisaku.yaml"
+    path.write_text("version: 1\nprojects:\n  - path: /a\n# end\n", encoding="utf-8")
+    me.create_family(path, "x", "X", "suite")
+    text = path.read_text(encoding="utf-8")
+    assert text.endswith(
+        "families:\n  - id: x\n    name: X\n    closeness: suite\n    members: []\n# end\n"
+    )
+
+
+def test_create_in_an_empty_file_and_in_an_empty_families_list(tmp_path: Path) -> None:
+    path = tmp_path / "keisaku.yaml"
+    path.write_text("", encoding="utf-8")
+    assert [f.id for f in me.create_family(path, "x", "X", "suite").families] == ["x"]
+    path.write_text("families: []   # none yet\n# after\nprojects: []\n", encoding="utf-8")
+    me.create_family(path, "x", "X", "suite")
+    text = path.read_text(encoding="utf-8")
+    assert comments(text) == ["# none yet", "# after"]
+    assert text.index("id: x") < text.index("# after") < text.index("projects:")
+
+
+def test_rename_and_closeness_keep_every_comment(manifest: Path) -> None:
+    me.rename_family(manifest, "first", "  The First  ")
+    me.set_closeness(manifest, "first", "kindred")
+    assert family(manifest, "first").name == "The First"
+    assert family(manifest, "first").closeness == "kindred"
+    assert comments(manifest.read_text(encoding="utf-8")) == comments(FIXTURE)
+
+
+def test_closeness_is_a_free_label_and_none_removes_it(manifest: Path) -> None:
+    me.set_closeness(manifest, "second", "  close as kin ")
+    assert family(manifest, "second").closeness == "close as kin"
+    me.set_closeness(manifest, "second", None)
+    assert family(manifest, "second").closeness is None
+    assert "    name: Second\n    members:\n" in manifest.read_text(encoding="utf-8")
+    me.set_closeness(manifest, "second", "")  # nothing to remove: unchanged
+    me.set_closeness(manifest, "second", "suite")  # seated after the name
+    assert manifest.read_text(encoding="utf-8") == FIXTURE
+
+
+def test_rename_refuses_bad_input(manifest: Path) -> None:
+    with pytest.raises(me.ManifestEditError, match="needs a name"):
+        me.rename_family(manifest, "first", "")
+    with pytest.raises(me.ManifestEditError, match="no family 'ghost'"):
+        me.rename_family(manifest, "ghost", "G")
+    assert manifest.read_text(encoding="utf-8") == FIXTURE
+
+
+def test_lead_is_set_inserted_after_closeness_and_must_be_a_member(manifest: Path) -> None:
+    me.set_lead(manifest, "second", "delta")
+    text = manifest.read_text(encoding="utf-8")
+    assert "    closeness: suite\n    lead: delta\n    members:\n" in text
+    assert comments(text) == comments(FIXTURE)
+    me.set_lead(manifest, "second", "gamma")  # an existing lead line is replaced in place
+    assert family(manifest, "second").lead == "gamma"
+    with pytest.raises(me.ManifestEditError, match="'eps' is not a member of second"):
+        me.set_lead(manifest, "second", "eps")
+
+
+def test_a_lead_lands_after_the_name_when_there_is_no_closeness(tmp_path: Path) -> None:
+    path = tmp_path / "keisaku.yaml"
+    path.write_text("families:\n  - id: f\n    name: F\n    members: [a]\n", encoding="utf-8")
+    me.set_lead(path, "f", "a")
+    assert path.read_text(encoding="utf-8") == (
+        "families:\n  - id: f\n    name: F\n    lead: a\n    members: [a]\n"
+    )
+
+
+def test_clearing_a_lead_drops_its_line_and_keeps_the_lines_after_it(manifest: Path) -> None:
+    me.set_lead(manifest, "second", "gamma")
+    me.set_lead(manifest, "second", None)
+    assert family(manifest, "second").lead is None
+    assert manifest.read_text(encoding="utf-8") == FIXTURE  # back exactly as it was
+    me.set_lead(manifest, "empty", None)  # no lead to clear: the file is unchanged
+    assert manifest.read_text(encoding="utf-8") == FIXTURE
+
+
+def test_clearing_a_lead_with_comment_lines_after_it(tmp_path: Path) -> None:
+    path = tmp_path / "keisaku.yaml"
+    path.write_text(
+        "families:\n  - id: f\n    name: F\n    closeness: suite\n    lead: a   # a leads\n"
+        "    # under the lead\n    members: [a]\n",
+        encoding="utf-8",
+    )
+    me.set_lead(path, "f", None)
+    assert path.read_text(encoding="utf-8") == (
+        "families:\n  - id: f\n    name: F\n    closeness: suite\n"
+        "    # under the lead\n    members: [a]\n"
+    )
+
+
+def test_a_lead_cannot_be_cleared_while_projects_are_attached(manifest: Path) -> None:
+    # The model's own rule, surfaced as one sentence; the file is untouched.
+    with pytest.raises(me.ManifestEditError, match=r"^family first: attached projects need a lead"):
+        me.set_lead(manifest, "first", None)
+    assert manifest.read_text(encoding="utf-8") == FIXTURE
+
+
+def test_add_member_to_a_flow_list(manifest: Path) -> None:
+    me.add_member(manifest, "first", "eps", PROJECTS)
+    assert family(manifest, "first").members == ["alpha", "eps"]
+    text = manifest.read_text(encoding="utf-8")
+    assert "members: [alpha, eps]" in text
+    assert comments(text) == comments(FIXTURE)
+
+
+def test_add_member_to_a_block_list_and_to_an_empty_one(manifest: Path) -> None:
+    me.add_member(manifest, "second", "eps", PROJECTS)
+    text = manifest.read_text(encoding="utf-8")
+    assert "      - delta\n      - eps\n    # after delta\n" in text
+    me.create_family(manifest, "fresh", "Fresh", "suite")
+    me.add_member(manifest, "fresh", "eps", PROJECTS)  # moves it out of second
+    assert family(manifest, "second").members == ["gamma", "delta"]
+    assert family(manifest, "fresh").members == ["eps"]
+    assert comments(manifest.read_text(encoding="utf-8")) == comments(FIXTURE)
+
+
+def test_a_member_added_to_an_empty_flow_list_keeps_the_line_comment(manifest: Path) -> None:
+    me.add_member(manifest, "empty", "eps", PROJECTS)
+    text = manifest.read_text(encoding="utf-8")
+    assert re.search(r"members: \[eps\] +# nobody yet\n# after families\n", text)
+
+
+def test_moving_a_project_takes_it_out_of_its_old_family(manifest: Path) -> None:
+    # beta is attached in first; moving it leaves first with an empty attached.
+    me.add_member(manifest, "empty", "beta", PROJECTS)
+    assert family(manifest, "first").attached == []
+    assert family(manifest, "empty").members == ["beta"]
+    me.add_member(manifest, "empty", "gamma", PROJECTS)
+    assert family(manifest, "second").members == ["delta"]
+    text = manifest.read_text(encoding="utf-8")
+    assert comments(text) == without(comments(FIXTURE), "# gamma note")  # its line went
+
+
+def test_add_member_refusals(manifest: Path) -> None:
+    with pytest.raises(me.ManifestEditError, match="'alpah' is not a project"):
+        me.add_member(manifest, "first", "alpah", PROJECTS)  # exact ids only, never fuzzy
+    with pytest.raises(me.ManifestEditError, match="alpha is already in first"):
+        me.add_member(manifest, "first", "alpha", PROJECTS)
+    with pytest.raises(me.ManifestEditError, match="alpha is the lead of first"):
+        me.add_member(manifest, "second", "alpha", PROJECTS)
+    with pytest.raises(me.ManifestEditError, match="no family 'ghost'"):
+        me.add_member(manifest, "ghost", "eps", PROJECTS)
+    assert manifest.read_text(encoding="utf-8") == FIXTURE
+
+
+def test_add_member_seats_a_missing_members_key(tmp_path: Path) -> None:
+    path = tmp_path / "keisaku.yaml"
+    path.write_text(
+        "families:\n  - id: f\n    name: F\n    closeness: suite\n    # trailing f\n",
+        encoding="utf-8",
+    )
+    me.add_member(path, "f", "a", {"a"})
+    assert path.read_text(encoding="utf-8") == (
+        "families:\n  - id: f\n    name: F\n    closeness: suite\n    members: [a]\n"
+        "    # trailing f\n"
+    )
+    me.set_lead(path, "f", "a")  # no lead key yet: lands after closeness
+    assert "    closeness: suite\n    lead: a\n    members: [a]\n" in path.read_text("utf-8")
+
+
+def test_a_lead_lands_at_the_end_when_closeness_is_last(tmp_path: Path) -> None:
+    # A hand-written family whose members line sits above closeness.
+    path = tmp_path / "keisaku.yaml"
+    path.write_text(
+        "families:\n  - id: f\n    name: F\n    members: [a]\n    closeness: suite\n# after\n",
+        encoding="utf-8",
+    )
+    me.set_lead(path, "f", "a")
+    assert path.read_text(encoding="utf-8") == (
+        "families:\n  - id: f\n    name: F\n    members: [a]\n    closeness: suite\n"
+        "    lead: a\n# after\n"
+    )
+
+
+def test_remove_member_from_block_lists_first_last_and_only(manifest: Path) -> None:
+    me.remove_member(manifest, "second", "delta")  # last: the lines after it stay
+    text = manifest.read_text(encoding="utf-8")
+    assert "      - gamma   # gamma note\n    # after delta\n" in text
+    me.remove_member(manifest, "second", "gamma")  # only: the list prints []
+    text = manifest.read_text(encoding="utf-8")
+    assert "    members: []\n    # after delta\n" in text
+    assert comments(text) == without(comments(FIXTURE), "# gamma note")
+
+
+def test_remove_the_first_of_a_block_list_with_lines_after_it(tmp_path: Path) -> None:
+    path = tmp_path / "keisaku.yaml"
+    path.write_text(
+        "families:\n  - id: f\n    name: F\n    closeness: suite\n    members:\n"
+        "      - a   # a note\n      # after a\n      - b\n",
+        encoding="utf-8",
+    )
+    me.remove_member(path, "f", "a")
+    assert path.read_text(encoding="utf-8") == (
+        "families:\n  - id: f\n    name: F\n    closeness: suite\n    members:\n"
+        "      # after a\n      - b\n"
+    )
+
+
+def test_remove_an_attached_project_from_a_flow_list(manifest: Path) -> None:
+    me.remove_member(manifest, "first", "beta")  # an attached project leaves too
+    assert family(manifest, "first").attached == []
+    assert comments(manifest.read_text(encoding="utf-8")) == comments(FIXTURE)
+
+
+def test_remove_member_refusals(manifest: Path) -> None:
+    with pytest.raises(me.ManifestEditError, match="eps is not in first"):
+        me.remove_member(manifest, "first", "eps")
+    with pytest.raises(me.ManifestEditError, match="gamma is not in first"):
+        me.remove_member(manifest, "first", "gamma")  # in a family, just not this one
+    with pytest.raises(me.ManifestEditError, match="alpha is the lead of first"):
+        me.remove_member(manifest, "first", "alpha")
+    assert manifest.read_text(encoding="utf-8") == FIXTURE
+
+
+def test_delete_the_last_family_keeps_the_lines_after_it(manifest: Path) -> None:
+    me.delete_family(manifest, "empty")
+    text = manifest.read_text(encoding="utf-8")
+    assert [f.id for f in load_manifest(manifest).families] == ["first", "second"]
+    assert comments(text) == without(comments(FIXTURE), "# nobody yet")
+    assert "    # after delta\n# after families\nversion" in text
+
+
+def test_delete_refuses_a_family_with_members(manifest: Path) -> None:
+    with pytest.raises(me.ManifestEditError, match="second still has members"):
+        me.delete_family(manifest, "second")
+    with pytest.raises(me.ManifestEditError, match="first still has members"):
+        me.delete_family(manifest, "first")
+    assert manifest.read_text(encoding="utf-8") == FIXTURE
+
+
+def test_delete_a_middle_family(manifest: Path) -> None:
+    me.remove_member(manifest, "second", "gamma")
+    me.remove_member(manifest, "second", "delta")
+    me.delete_family(manifest, "second")
+    text = manifest.read_text(encoding="utf-8")
+    assert [f.id for f in load_manifest(manifest).families] == ["first", "empty"]
+    assert comments(text) == without(comments(FIXTURE), "# gamma note")
+    assert text.index("# between first and second") < text.index("# after delta")
+    assert text.index("# after delta") < text.index("id: empty")
+
+
+def test_delete_the_first_family_hands_its_lines_to_the_list_head(tmp_path: Path) -> None:
+    path = tmp_path / "keisaku.yaml"
+    path.write_text(
+        "families:\n  - id: a\n    name: A\n    closeness: suite\n    members: []\n"
+        "  # between\n  - id: b\n    name: B\n    closeness: suite\n    members: []\n",
+        encoding="utf-8",
+    )
+    me.delete_family(path, "a")
+    assert path.read_text(encoding="utf-8") == (
+        "families:\n  # between\n  - id: b\n    name: B\n    closeness: suite\n    members: []\n"
+    )
+
+
+def test_delete_the_only_family_keeps_every_line_after_it(tmp_path: Path) -> None:
+    # ruamel parks lines after a flow list with no line comment at the END of
+    # the enclosing block list; an emptied list prints [] and must keep them.
+    path = tmp_path / "keisaku.yaml"
+    path.write_text(
+        "families:\n  - id: only\n    name: Only\n    closeness: suite\n    members: []\n"
+        "    # trailing only\n# after all\n",
+        encoding="utf-8",
+    )
+    me.delete_family(path, "only")
+    text = path.read_text(encoding="utf-8")
+    assert load_manifest(path).families == []
+    assert comments(text) == ["# trailing only", "# after all"]
+
+
+def test_delete_the_last_family_whose_lines_sit_at_the_list_end(tmp_path: Path) -> None:
+    path = tmp_path / "keisaku.yaml"
+    path.write_text(
+        "families:\n  - id: a\n    name: A\n    closeness: suite\n    members: [x]\n"
+        "  - id: b\n    name: B\n    closeness: suite\n    members: []\n"
+        "    # trailing b\n# after all\nversion: 1\n",
+        encoding="utf-8",
+    )
+    me.delete_family(path, "b")
+    assert path.read_text(encoding="utf-8") == (
+        "families:\n  - id: a\n    name: A\n    closeness: suite\n    members: [x]\n"
+        "    # trailing b\n# after all\nversion: 1\n"
+    )
+
+
+# ── the vocabularies ─────────────────────────────────────────────────────────
+
+
+def test_set_vocabularies_replaces_the_levels_named(manifest: Path) -> None:
+    result = me.set_vocabularies(manifest, types={"tool": "Tool", "site": "Site"})
+    assert result.types == {"tool": "Tool", "site": "Site"} and result.themes == {}
+    result = me.set_vocabularies(
+        manifest, themes={"light": {"label": "Light", "description": "On seeing."}}
+    )
+    assert result.types == {"tool": "Tool", "site": "Site"}  # left as it was
+    assert result.themes["light"].description == "On seeing."
+    assert comments(manifest.read_text(encoding="utf-8")) == comments(FIXTURE)
+
+
+def test_set_vocabularies_refuses_a_bad_id(manifest: Path) -> None:
+    with pytest.raises(me.ManifestEditError, match="type 'Bad': id must be kebab-case"):
+        me.set_vocabularies(manifest, types={"Bad": "B"})
+    assert manifest.read_text(encoding="utf-8") == FIXTURE
+
+
+# ── the gate: validate, then replace; else untouched ─────────────────────────
+
+
+def test_a_failed_validation_leaves_the_file_and_the_directory_untouched(manifest: Path) -> None:
+    before = sorted(p.name for p in manifest.parent.iterdir())
+    with pytest.raises(me.ManifestEditError):
+        me.apply_edit(manifest, lambda doc: doc.__setitem__("version", "one"))
+    assert manifest.read_text(encoding="utf-8") == FIXTURE
+    assert sorted(p.name for p in manifest.parent.iterdir()) == before  # no temp left behind
+
+
+def test_a_validation_error_without_a_value_error_line_reports_its_first_line(
+    manifest: Path,
+) -> None:
+    with pytest.raises(me.ManifestEditError, match=r"^manifest invalid: .*keisaku\.yaml$"):
+        me.apply_edit(manifest, lambda doc: doc.__setitem__("shiny", True))
+
+
+def test_unreadable_manifests_are_refused(tmp_path: Path) -> None:
+    path = tmp_path / "keisaku.yaml"
+    path.write_text("families: [unclosed\n  - [", encoding="utf-8")
+    with pytest.raises(me.ManifestEditError, match="not valid YAML"):
+        me.create_family(path, "x", "X", "suite")
+    path.write_text("- just\n- a list\n", encoding="utf-8")
+    with pytest.raises(me.ManifestEditError, match="not a mapping"):
+        me.create_family(path, "x", "X", "suite")
+
+
+def test_the_written_file_is_world_readable(manifest: Path) -> None:
+    manifest.chmod(0o600)
+    me.rename_family(manifest, "first", "F")
+    assert manifest.stat().st_mode & 0o777 == 0o644  # statefile.write_atomically's mode
+
+
+def test_an_edit_against_a_stale_revision_is_refused(manifest: Path) -> None:
+    seen = hashlib.sha256(manifest.read_bytes()).hexdigest()
+    me.rename_family(manifest, "first", "Changed")
+    after = manifest.read_bytes()
+    with pytest.raises(me.ManifestEditError, match="The manifest changed"):
+        me.apply_edit(manifest, lambda doc: None, expected_revision=seen)
+    assert manifest.read_bytes() == after
+    current = hashlib.sha256(after).hexdigest()
+    me.apply_edit(manifest, lambda doc: None, expected_revision=current)
+
+
+def test_writers_keep_concurrent_and_external_changes(manifest: Path) -> None:
+    names = [f"family-{i}" for i in range(8)]
+    with ThreadPoolExecutor(max_workers=4) as workers:
+        list(workers.map(lambda n: me.create_family(manifest, n, n, "suite"), names))
+    assert {f.id for f in load_manifest(manifest).families} >= set(names)
+
+    def external_write(_: object) -> None:
+        with manifest.open("a", encoding="utf-8") as fh:
+            fh.write("# saved from a text editor\n")
+
+    with pytest.raises(me.ManifestEditError, match="while editing"):
+        me.apply_edit(manifest, external_write)
+    assert manifest.read_text(encoding="utf-8").endswith("# saved from a text editor\n")
+
+
+# ── the other places ruamel parks a line: before a node ──────────────────────
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (  # lines above a lead that follows a flow list
+            "families:\n  - id: f\n    name: F\n    closeness: suite\n    members: [a]\n"
+            "    # above lead\n    lead: a\n    attached: []\n",
+            "families:\n  - id: f\n    name: F\n    closeness: suite\n    members: [a]\n"
+            "    # above lead\n    attached: []\n",
+        ),
+        (  # a hand-written family whose first key is its lead
+            "families:\n  - lead: a\n    # under lead\n    id: f\n    name: F\n"
+            "    closeness: suite\n    members: [a]\n",
+            "families:\n  -\n    # under lead\n    id: f\n    name: F\n    closeness: suite\n"
+            "    members: [a]\n",
+        ),
+    ],
+)
+def test_clearing_a_lead_keeps_the_lines_parked_around_it(
+    tmp_path: Path, source: str, expected: str
+) -> None:
+    path = tmp_path / "keisaku.yaml"
+    path.write_text(source, encoding="utf-8")
+    me.set_lead(path, "f", None)
+    text = path.read_text(encoding="utf-8")
+    assert comments(text) == comments(source)
+    assert load_manifest(path).families[0].lead is None
+    assert text == expected
+
+
+def test_delete_keeps_the_lines_parked_before_families(tmp_path: Path) -> None:
+    # After a flow list with no line comment, ruamel parks the lines BEFORE the
+    # next family instead of after the last one: both kinds stay in order.
+    source = (
+        "families:\n  # head\n  - id: a\n    name: A\n    closeness: suite\n    members: [x]\n"
+        "  # pre b\n  - id: b\n    name: B\n    closeness: suite\n    members: []\n"
+        "  # pre c\n  - id: c\n    name: C\n    closeness: suite\n    members: []\n"
+    )
+    path = tmp_path / "keisaku.yaml"
+    path.write_text(source, encoding="utf-8")
+    me.delete_family(path, "b")
+    assert comments(path.read_text(encoding="utf-8")) == ["# head", "# pre b", "# pre c"]
+    me.delete_family(path, "c")
+    assert comments(path.read_text(encoding="utf-8")) == ["# head", "# pre b", "# pre c"]
+    path.write_text(source.replace("members: [x]", "members: []"), encoding="utf-8")
+    me.delete_family(path, "a")
+    text = path.read_text(encoding="utf-8")
+    assert comments(text) == ["# head", "# pre b", "# pre c"]
+    assert text.startswith("families:\n  # head\n  # pre b\n  - id: b\n")
+
+
+def test_delete_a_hand_written_family_with_no_members_key(tmp_path: Path) -> None:
+    path = tmp_path / "keisaku.yaml"
+    path.write_text(
+        "families:\n  - id: a\n    name: A\n    closeness: suite\n    members: [x]\n"
+        "  - id: b\n    name: B\n    closeness: suite   # no roster yet\n# after all\n",
+        encoding="utf-8",
+    )
+    me.delete_family(path, "b")
+    assert path.read_text(encoding="utf-8") == (
+        "families:\n  - id: a\n    name: A\n    closeness: suite\n    members: [x]\n# after all\n"
+    )
