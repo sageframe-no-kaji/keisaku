@@ -9,8 +9,8 @@ keisaku's: its record is derived fresh at every read and carries no
 judgments, so any `.keisaku.json` found in its folder is ignored.
 
 **Composing.** `assemble` takes the union of records a feed loaded and derives
-the compose-time views: the family stamps, the companion links, the tag-level
-checks, `blocked`, the `in_production` default, `status_bucket`, the
+the compose-time views: the family stamps, the tag-level checks (`levels.py`),
+the companion links, `blocked`, the `in_production` default, `status_bucket`, the
 normalised edge list, and the drift report. Everything composition adds is a
 view, never a source. Nothing composed is persisted back into a record: an
 inferred edge written into another record would give one declared fact two
@@ -33,7 +33,6 @@ with one id: each is a line in the ledger, and composition carries on.
 import json
 import re
 from collections import Counter
-from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
 from typing import Any, Literal
@@ -42,7 +41,15 @@ from urllib.parse import urlparse
 from pydantic import ValidationError
 
 from keisaku.ingest.closeout import is_blocked, load_state_block
-from keisaku.manifest import DoorEntry, FamilyEntry, KeisakuManifest, ProjectEntry, ThemeEntry
+from keisaku.levels import classify, companion_parent, records_by_id
+from keisaku.manifest import (
+    FAMILY_TARGET,
+    DoorEntry,
+    FamilyEntry,
+    KeisakuManifest,
+    ProjectEntry,
+    ThemeEntry,
+)
 from keisaku.models import (
     SPEC_VERSION,
     Link,
@@ -419,31 +426,6 @@ def _companion_edge(source: str, target: str, kind: str, declared_on: str = "") 
     )
 
 
-def companion_parent(record: WorkRecord, parents: dict[str, list[WorkRecord]]) -> WorkRecord | None:
-    """The one project a companion of a project belongs to: exactly one
-    record carries the target id, it is not the companion itself, and it is
-    not a companion in turn. None for a family target or an unresolved one.
-    """
-    target = record.companion_of
-    if target is None or target.startswith("family:"):
-        return None
-    candidates = parents.get(target, [])
-    if len(candidates) != 1:
-        return None
-    parent = candidates[0]
-    if parent is record or parent.companion_of is not None:
-        return None
-    return parent
-
-
-def records_by_id(records: Iterable[WorkRecord]) -> dict[str, list[WorkRecord]]:
-    """Every record under its id, in union order."""
-    found: dict[str, list[WorkRecord]] = {}
-    for record in records:
-        found.setdefault(record.id, []).append(record)
-    return found
-
-
 def _stamp_companions(agg: Aggregate, origins: list[tuple[WorkRecord, str]]) -> list[Edge]:
     """The companion views, a pure function of the records the feed stamped
     (`stamp_entry`): each companion's link injected into its parent's
@@ -463,7 +445,7 @@ def _stamp_companions(agg: Aggregate, origins: list[tuple[WorkRecord, str]]) -> 
             agg.drift.graph.append(
                 f"companion-visibility: {record.id} (authored visibility: public ignored)"
             )
-        family = target.removeprefix("family:") if target.startswith("family:") else None
+        family = target.removeprefix(FAMILY_TARGET) if target.startswith(FAMILY_TARGET) else None
         parent = companion_parent(record, parents)
         if family is None:
             if parent is None:
@@ -565,8 +547,8 @@ def _flag_duplicates(records: list[tuple[WorkRecord, str]], drift: DriftReport) 
 def assemble(
     manifest: KeisakuManifest, origins: list[tuple[WorkRecord, str]], drift: DriftReport
 ) -> Aggregate:
-    """The view pipeline over an already-loaded union: family stamps,
-    companion links, the compose-time views, edge inference, and every
+    """The view pipeline over an already-loaded union: family stamps, the
+    tag-level checks, companion links, the compose-time views, edge inference, and every
     compose-time drift flag. One pipeline, several feeds: `compose` feeds it
     from state files, the live feeds from fresh derivations. `drift` arrives
     seeded with whatever the feed flagged while loading.
@@ -582,6 +564,7 @@ def assemble(
         generated_at=datetime.now().isoformat(timespec="seconds"),
     )
     _stamp_families(agg)
+    classify(manifest, agg.records, agg.drift.levels)
     companion_edges = _stamp_companions(agg, origins)
     _stamp_views(agg.records)
     agg.edges = infer_edges(agg.records) + companion_edges
