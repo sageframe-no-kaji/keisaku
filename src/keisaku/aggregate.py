@@ -401,19 +401,27 @@ def url_key(url: str) -> str:
     return re.sub(r"^[a-z][a-z0-9+.-]*://", "", url.strip().lower()).rstrip("/")
 
 
-def _code_host(url: str) -> bool:
-    host = (urlparse(url).hostname or "").removeprefix("www.")
-    return host in CODE_HOSTS
+def _host(url: str) -> str | None:
+    """The URL's host without a leading `www.`; None when the URL cannot be
+    parsed (an authored link is free text, and one bad link must not stop
+    composition)."""
+    try:
+        return (urlparse(url).hostname or "").removeprefix("www.")
+    except ValueError:
+        return None
 
 
 def primary_url(record: WorkRecord) -> str | None:
     """A companion's primary URL: the first of its own links with role
     `live`, else its first link whose URL is not on a code host; None when it
-    has neither."""
-    live = next((link.url for link in record.links if link.role == "live" and link.url), None)
+    has neither. A link whose URL cannot be parsed is never chosen."""
+    usable = [
+        (link, host) for link in record.links if link.url and (host := _host(link.url)) is not None
+    ]
+    live = next((link.url for link, _ in usable if link.role == "live"), None)
     if live is not None:
         return live
-    return next((link.url for link in record.links if link.url and not _code_host(link.url)), None)
+    return next((link.url for link, host in usable if host not in CODE_HOSTS), None)
 
 
 def inject_link(links: list[Link], link: Link) -> list[Link]:

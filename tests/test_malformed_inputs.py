@@ -26,6 +26,7 @@ from conftest import make_project, write_state
 from keisaku import mcp_server
 from keisaku.aggregate import compose
 from keisaku.cli import app
+from keisaku.editorial import write_editorial
 from keisaku.live import compose_focused, compose_live
 from keisaku.manifest import load_manifest, projections_dir
 from keisaku.refresh import refresh_all
@@ -276,3 +277,26 @@ def test_the_watch_regenerates_past_a_broken_project(pair: Path) -> None:
     assert run_once(pair, out, None, 5.0, refresh=True)
     status = json.loads((out / "status.json").read_text("utf-8"))
     assert [row["id"] for row in status["works"]] == ["broken", "healthy"]
+
+
+def test_a_companions_unparseable_link_never_stops_composition(tmp_path: Path) -> None:
+    for name in ("lantern", "site"):
+        make_project(tmp_path, name)
+    path = tmp_path / "keisaku.yaml"
+    path.write_text(
+        "version: 1\nprojects:\n  - path: lantern\n"
+        "  - path: site\n    companion_of: lantern\n    role: sales\n",
+        "utf-8",
+    )
+    refresh_all(load_manifest(path))
+    links = [
+        {"label": "bad", "url": "https://[unclosed"},
+        {"label": "ok", "url": "https://ok.example"},
+    ]
+    write_editorial(load_manifest(path), "site", "links", links)
+    agg = compose(load_manifest(path))
+    lantern = next(record for record in agg.records if record.id == "lantern")
+    assert [link.url for link in lantern.links] == ["https://ok.example"]
+    write_editorial(load_manifest(path), "site", "links", links[:1])
+    agg = compose(load_manifest(path))
+    assert "companion-no-url: site" in agg.drift.graph
