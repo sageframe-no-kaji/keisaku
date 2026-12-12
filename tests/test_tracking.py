@@ -67,6 +67,34 @@ def test_a_project_never_refreshed_is_found_by_its_registered_id(tmp_path: Path)
     assert stop_target(manifest, "chosen") == Registration("named", 2)
 
 
+def test_a_project_whose_folder_is_gone_can_be_stopped(tmp_path: Path) -> None:
+    path = manifest_with(tmp_path, "alpha", "bravo", "charlie")
+    path.write_text(
+        path.read_text("utf-8").replace("  - path: charlie", "  - path: charlie\n    id: chosen"),
+        "utf-8",
+    )
+    for name in ("alpha", "charlie"):
+        (tmp_path / name / ".keisaku.json").unlink()
+        (tmp_path / name).rmdir()
+    manifest = load_manifest(path)
+    assert stop_target(manifest, "alpha") == Registration("alpha", 0)
+    assert stop_target(manifest, "chosen") == Registration("charlie", 2)
+    stop_tracking(path, "alpha", revision(path), "alpha")
+    stop_tracking(path, "chosen", revision(path), "charlie")
+    assert [entry.path.name for entry in load_manifest(path).projects] == ["bravo"]
+    assert "# keep this comment" in path.read_text("utf-8")
+
+
+def test_a_gone_project_still_needed_by_a_family_is_refused(tmp_path: Path) -> None:
+    path = manifest_with(tmp_path, "alpha")
+    (tmp_path / "alpha" / ".keisaku.json").unlink()
+    (tmp_path / "alpha").rmdir()
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write("families: [{id: f, name: Lamps, members: [alpha]}]\n")
+    with pytest.raises(ManifestEditError, match="Remove alpha from the Lamps family first"):
+        stop_target(load_manifest(path), "alpha")
+
+
 def test_a_read_only_project_can_be_stopped(tmp_path: Path) -> None:
     root = make_project(tmp_path, "vendored")
     path = tmp_path / "keisaku.yaml"
