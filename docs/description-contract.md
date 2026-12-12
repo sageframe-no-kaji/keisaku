@@ -16,7 +16,7 @@ A small markdown file each project carries about itself: one sentence saying wha
 ## Clauses
 
 - **D1 — Home.** `metadata/description.md` at the project root, as the manifest entry names it. For a project that lives in a subdirectory of a larger repository, the root is that subdirectory (`apps/diary/metadata/description.md`), so each project describes itself.
-- **D2 — Frontmatter.** An optional YAML frontmatter block is tolerated and consumed for nothing. Absent or unparseable frontmatter never invalidates the body.
+- **D2 — Frontmatter.** An optional YAML frontmatter block is tolerated and consumed for nothing: a `---` line at the very top, through the next `---` line, an empty block (two `---` lines together) included. Absent or unparseable frontmatter never invalidates the body. A file that holds only frontmatter is empty (D7).
 - **D3 — Structure.** The body is blank-line-separated paragraphs. Lines beginning with `#` are apparatus (headings) and are ignored. A paragraph's internal line breaks join with spaces. A state-summary block in the file is never description: its token line and bullet run (state-summary contract C2) are taken out before the paragraphs are read, and the paragraphs on either side of it stay apart. The block is private, and both description fields are public.
 - **D4 — The one-liner.** The first paragraph is the one-sentence description and derives `short_description`. It should be one sentence; the parser takes it verbatim either way. Keisaku prods; it never invents or truncates.
 - **D5 — The full description.** Every following paragraph derives one item of `substantive_description`, a list of paragraphs. Four to six sentences across one or more paragraphs is the intended weight.

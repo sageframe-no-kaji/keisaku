@@ -18,7 +18,10 @@ from keisaku.ingest.closeout import without_state_summary
 
 DESCRIPTION_RELPATH = Path("metadata/description.md")
 
-_FRONTMATTER = re.compile(r"\A---\s*\n.*?\n---\s*\n", re.DOTALL)
+# A frontmatter block: a `---` line first, then the fewest lines (none at all
+# included) up to the next `---` line, which may end the file. Both
+# quantifiers are lazy, so the block closes at the first closing line.
+_FRONTMATTER = re.compile(r"\A---[ \t]*\n(?:.*?\n)??---[ \t]*(?:\n|\Z)", re.DOTALL)
 
 
 @dataclass
