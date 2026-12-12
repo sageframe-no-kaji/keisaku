@@ -730,14 +730,56 @@ def set_vocabularies(
 ) -> KeisakuManifest:
     """Replace the type vocabulary, the theme vocabulary, or both, in one
     validated edit. A level left as None is untouched. A theme is
-    `{"label": ..., "description": ...}`, the description optional."""
+    `{"label": ..., "description": ...}`, the description optional. The
+    file's comments stay where they were (`_replace_mapping`): entries that
+    survive keep their place, and new ones follow the last."""
 
     def change(doc: CommentedMap) -> None:
         if types is not None:
-            doc["types"] = CommentedMap(types)
+            _replace_mapping(doc, "types", types)
         if themes is not None:
-            doc["themes"] = CommentedMap(
-                (key, CommentedMap(value)) for key, value in themes.items()
-            )
+            _replace_mapping(doc, "themes", themes)
 
     return apply_edit(path, change)
+
+
+def _block_map(value: dict[str, Any]) -> CommentedMap:
+    return CommentedMap(
+        (key, _block_map(item) if isinstance(item, dict) else item) for key, item in value.items()
+    )
+
+
+def _replace_mapping(parent: CommentedMap, key: str, value: dict[str, Any]) -> None:
+    """Make `parent[key]` hold exactly `value`, editing the mapping in place
+    so that its comments stay where they were: an entry that survives keeps
+    its line, its end-of-line comment, and its place; a new entry lands
+    after the last one, ahead of the comment lines that followed it; a
+    removed entry's following lines pass to the entry before it. A nested
+    mapping (a theme's label and description) is edited the same way. A
+    mapping emptied prints `{}`, its following lines kept after it. An
+    absent `key` is added at the end of `parent`."""
+    current = parent.get(key)
+    if key not in parent:
+        _set_key(parent, key, _block_map(value), after="")
+        return
+    if not isinstance(current, CommentedMap) or not len(current) or not value:
+        # The node changes shape (to or from `{}`): the comment lines after
+        # it move from its last line to its new last line.
+        trailing = _take_trailing(_key_tail(parent, key))
+        if isinstance(current, CommentedMap) and len(current):
+            trailing += _drain_end(current)
+        parent[key] = _block_map(value)
+        if not value:
+            parent[key].fa.set_flow_style()
+        _give_trailing(_key_tail(parent, key), trailing)
+        return
+    for name, item in value.items():
+        if isinstance(item, dict) and name in current:
+            _replace_mapping(current, name, item)
+        elif name in current:
+            current[name] = item
+        else:
+            last = list(current.keys())[-1]
+            _set_key(current, name, _block_map(item) if isinstance(item, dict) else item, last)
+    for name in [name for name in current if name not in value]:
+        _remove_key(current, name)

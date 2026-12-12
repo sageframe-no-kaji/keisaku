@@ -10,6 +10,7 @@ import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -554,6 +555,70 @@ def test_set_vocabularies_replaces_the_levels_named(manifest: Path) -> None:
     assert result.types == {"tool": "Tool", "site": "Site"}  # left as it was
     assert result.themes["light"].description == "On seeing."
     assert comments(manifest.read_text(encoding="utf-8")) == comments(FIXTURE)
+
+
+VOCABULARY_EDITS = [
+    pytest.param(
+        # A surviving entry keeps its end-of-line comment; the full-line
+        # comment before the next section stays before it.
+        "version: 1\ntypes:\n  tool: Tool  # the everyday kind\n# the next section\nthemes: {}\n",
+        {"types": {"tool": "Tool", "app": "App"}},
+        "version: 1\ntypes:\n  tool: Tool  # the everyday kind\n  app: App\n"
+        "# the next section\nthemes: {}\n",
+        id="add-beside-a-commented-entry",
+    ),
+    pytest.param(
+        "version: 1\ntypes:\n  tool: Tool  # the everyday kind\n# between\n"
+        "  lib: Library  # shared code\n# the next section\nthemes: {}\n",
+        {"types": {"lib": "Library"}},
+        "version: 1\ntypes:\n# between\n  lib: Library  # shared code\n"
+        "# the next section\nthemes: {}\n",
+        id="remove-the-first-entry",
+    ),
+    pytest.param(
+        "version: 1\ntypes:\n  tool: Tool  # the everyday kind\n  lib: Library\n"
+        "# the next section\nthemes: {}\n",
+        {"types": {}},
+        "version: 1\ntypes: {}\n# the next section\nthemes: {}\n",
+        id="empty-a-level",
+    ),
+    pytest.param(
+        "version: 1\n# themes say what a project is about\nthemes:\n"
+        "  light:  # seeing\n    label: Light\n"
+        "    description: Making things visible.  # the old wording\n"
+        "  craft:\n    label: Craft\n# after themes\ndoors: []\n",
+        {
+            "themes": {
+                "light": {"label": "Light", "description": "Making things visible."},
+                "craft": {"label": "Craft", "description": "By hand."},
+                "sound": {"label": "Sound"},
+            }
+        },
+        "version: 1\n# themes say what a project is about\nthemes:\n"
+        "  light:  # seeing\n    label: Light\n"
+        "    description: Making things visible.  # the old wording\n"
+        "  craft:\n    label: Craft\n    description: By hand.\n"
+        "  sound:\n    label: Sound\n# after themes\ndoors: []\n",
+        id="themes-keep-their-comments",
+    ),
+    pytest.param(
+        "version: 1\nthemes:\n  light:\n    label: Light\n"
+        "    description: Seeing.  # to go\n# after themes\ndoors: []\n",
+        {"themes": {"light": {"label": "Light"}}},
+        "version: 1\nthemes:\n  light:\n    label: Light\n# after themes\ndoors: []\n",
+        id="a-theme-loses-its-description",
+    ),
+]
+
+
+@pytest.mark.parametrize(("before", "edit", "after"), VOCABULARY_EDITS)
+def test_set_vocabularies_keeps_comments_in_place_on_the_written_bytes(
+    tmp_path: Path, before: str, edit: dict[str, Any], after: str
+) -> None:
+    path = tmp_path / "keisaku.yaml"
+    path.write_text(before, encoding="utf-8")
+    me.set_vocabularies(path, **edit)
+    assert path.read_text(encoding="utf-8") == after
 
 
 def test_set_vocabularies_refuses_a_bad_id(manifest: Path) -> None:
