@@ -4,8 +4,9 @@ Every face that writes a judgment (the dashboard, the command line, the agent
 tool) writes through here. The introspected ownership map is the permission
 model: derived fields refuse writes; editorial and override fields accept
 them. A None or empty value withdraws the judgment, which is then absent
-until judged again. The record is validated through the model before
-anything persists.
+until judged again; `id` and `name`, which every record carries, fall back
+to the identity the derivation gives the project instead. The record is
+validated through the model before anything persists.
 
 What the model cannot know, this enforces against the manifest. Type,
 theme, and door ids must be in the manifest's vocabularies when it declares
@@ -32,6 +33,7 @@ from keisaku.models import (
     is_empty_declaration,
     ownership_map,
 )
+from keisaku.refresh import derive_entry_record
 from keisaku.statefile import (
     read_state_file,
     read_works,
@@ -140,6 +142,24 @@ def write_tags(
     _update_fields(manifest, entry, work_id, dict(updates))
 
 
+def _derived_identity(entry: ProjectEntry, target: dict[str, Any], field: str) -> Any:
+    """What a withdrawn `id` or `name` falls back to: the identity the
+    derivation gives the project. Every record carries both, so withdrawing
+    the judgment restores this rather than leaving the record without one.
+    For the id that is the manifest entry's declared `id`, when it has one,
+    since the refresh seats it; otherwise the default the last refresh
+    recorded, which the next refresh then reads as derived, not judged; and,
+    for a record with no recorded default, a fresh derivation's value.
+    """
+    if field == "id" and entry.id is not None:
+        return entry.id
+    provenance = target.get(field_key("provenance"))
+    defaults = provenance.get("derived_defaults") if isinstance(provenance, dict) else None
+    if isinstance(defaults, dict) and field in defaults:
+        return defaults[field]
+    return getattr(derive_entry_record(entry), field)
+
+
 def _update_fields(
     manifest: KeisakuManifest, entry: ProjectEntry, work_id: str, updates: dict[str, Any]
 ) -> None:
@@ -156,10 +176,12 @@ def _update_fields(
         target = targets[0]
         for field, value in updates.items():
             key = field_key(field)
-            if _withdrawn(value):
-                target.pop(key, None)
-            else:
+            if not _withdrawn(value):
                 target[key] = value
+            elif WorkRecord.model_fields[field].is_required():
+                target[key] = _derived_identity(entry, target, field)
+            else:
+                target.pop(key, None)
         try:
             records = [WorkRecord.model_validate(work) for work in works]
         except ValidationError as exc:
