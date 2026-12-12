@@ -11,6 +11,11 @@ The writers cover registering a project, starting a fresh manifest, the
 families, the companion keys on a project entry, and the type and theme
 vocabularies. Changing a project's path stays a text edit.
 
+A comment the YAML library itself cannot write back (one inside a
+flow-style collection written over several lines) cannot survive any
+edit, so every writer refuses a manifest holding one, naming its line,
+before anything is written (`_require_faithful`).
+
 Values. Each writer names the top-level section it changes, and nothing
 outside it may change: a section that shares a mapping or list with
 another place through a YAML anchor and alias, or takes values through a
@@ -27,6 +32,7 @@ reordered; an end-of-line comment rides its line, so it goes when its line
 goes (only a deleted family's own lines, or a removed `lead:` line, can go).
 """
 
+import difflib
 import hashlib
 import io
 from collections.abc import Callable, Collection
@@ -207,6 +213,7 @@ def apply_edit(
         before = original.decode("utf-8")
         _require_writable(_protection(before, path), path)
         doc = load_document(before)
+        _require_faithful(before)
         if sections is not None:
             _require_unshared(doc, sections)
         change(doc)
@@ -219,6 +226,58 @@ def apply_edit(
             raise ManifestEditError("The manifest changed while editing. Reload and try again.")
         write_atomically(path, text)
         return manifest
+
+
+_FLOW_START = ("FlowMappingStartToken", "FlowSequenceStartToken")
+_FLOW_END = ("FlowMappingEndToken", "FlowSequenceEndToken")
+
+
+def _comments(text: str) -> list[tuple[str, bool]]:
+    """Every comment in `text`, in order, as the YAML scanner reads it:
+    the comment, and whether it sits inside a flow-style `{ }` or `[ ]`
+    collection."""
+    found: list[tuple[str, bool]] = []
+
+    def take(item: Any, inside: bool) -> None:
+        if isinstance(item, CommentToken):
+            found.extend((line.strip(), inside) for line in item.value.split("\n") if line.strip())
+        elif isinstance(item, list):
+            for part in item:
+                take(part, inside)
+
+    depth = 0
+    for token in _yaml().scan(text):
+        kind = type(token).__name__
+        comment = getattr(token, "_comment", None) or []
+        take(comment[1:], depth > 0)  # the comments before the token
+        depth += (kind in _FLOW_START) - (kind in _FLOW_END)
+        take(comment[:1], depth > 0)  # the comment after it
+    return found
+
+
+def _require_faithful(text: str) -> None:
+    """Refuse to rewrite a manifest holding a comment the YAML library
+    cannot write back: one it drops, or moves out of order, when it reads
+    and writes the file with no change at all. Any edit would lose it too.
+    The library drops a comment written inside a flow-style collection that
+    spans lines (`{tool: Tool,  # a tool` then `app: App}`)."""
+    original = _comments(text)
+    kept = [comment for comment, _ in _comments(round_trip(text))]
+    if [comment for comment, _ in original] == kept:
+        return
+    matcher = difflib.SequenceMatcher(None, [c for c, _ in original], kept, autojunk=False)
+    index = next(i1 for tag, i1, _, _, _ in matcher.get_opcodes() if tag != "equal")
+    comment, inside = original[index]
+    # Its line: the same comment's earlier occurrences come first.
+    seen = sum(1 for c, _ in original[:index] if c == comment)
+    lines = [n for n, content in enumerate(text.splitlines(), 1) if comment in content]
+    line = lines[min(seen, len(lines) - 1)]
+    where = " inside a flow-style { } or [ ] collection" if inside else ""
+    raise ManifestEditError(
+        f"line {line} holds a comment keisaku cannot keep when it rewrites the manifest "
+        f"({comment!r}{where}). Move the comment out, write the collection one entry per "
+        "line, or make this edit by hand."
+    )
 
 
 def _containers(node: Any, counts: dict[int, int], within: frozenset[int]) -> None:

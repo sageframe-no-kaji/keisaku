@@ -176,3 +176,162 @@ def test_an_edit_that_would_change_another_section_is_refused(tmp_path: Path) ->
     with pytest.raises(me.ManifestEditError, match="also change labels"):
         me.apply_edit(path, reach_over, sections=("families",))
     assert path.read_bytes() == before
+
+
+# ── comments ─────────────────────────────────────────────────────────────────
+
+COMMENTED = """\
+# keisaku.yaml for the fidelity tests.
+version: 1
+
+# The projects.
+projects:
+  - path: lantern  # the lamp
+  # the shop sells it
+  - path: shop
+    companion_of: lantern  # whose shop
+    role: sales
+  - path: kiln
+  - path: forge  # to stop tracking
+# After the projects.
+
+labels:  # words
+  door: Section
+types:  # kinds
+  tool: Tool  # a tool
+# Between types and themes.
+themes:
+  memory:  # remembering
+    label: Memory  # its word
+    description: Keeping things.
+doors: []
+# The families.
+families:
+  - id: lamps  # the lamps
+    name: Lamps
+    closeness: close  # how close
+    lead: lantern
+    members: [lantern, kiln]  # two so far
+  - id: spare
+    name: Spare
+    members: []  # none yet
+# The end.
+"""
+
+# The end-of-line comments an edit takes away with the line it removes.
+GOES_WITH_ITS_LINE = {
+    "clear_companion": ["# whose shop"],
+    "stop_tracking": ["# to stop tracking"],
+    "remove_closeness": ["# how close"],
+    "delete_family": ["# none yet"],
+}
+
+
+def _comments(text: str) -> list[str]:
+    return [line[line.index("#") :].strip() for line in text.splitlines() if "#" in line]
+
+
+@pytest.mark.parametrize("name", list(EDITS))
+def test_every_edit_keeps_every_comment_outside_the_line_it_removes(
+    tmp_path: Path, name: str
+) -> None:
+    section, edit = EDITS[name]
+    path = _manifest(tmp_path, COMMENTED)
+    edit(path)
+    after = path.read_text("utf-8")
+    _outside_is_unchanged(COMMENTED, after, section)
+    expected = [c for c in _comments(COMMENTED) if c not in GOES_WITH_ITS_LINE.get(name, [])]
+    assert _comments(after) == expected
+
+
+def test_a_surviving_vocabulary_entry_keeps_its_comment_on_the_written_bytes(
+    tmp_path: Path,
+) -> None:
+    path = _manifest(tmp_path, COMMENTED)
+    me.set_vocabularies(path, types={"tool": "Tool", "web": "Web"})
+    assert "types:  # kinds\n  tool: Tool  # a tool\n  web: Web\n# Between types and themes.\n" in (
+        path.read_text("utf-8")
+    )
+
+
+def test_a_one_line_flow_vocabulary_keeps_its_comment(tmp_path: Path) -> None:
+    text = "version: 1\nprojects: []\ntypes: {tool: Tool}  # kinds\n# next\nthemes: {}\n"
+    path = _manifest(tmp_path, text)
+    me.set_vocabularies(path, types={"tool": "Tool", "web": "Web"})
+    assert path.read_text("utf-8") == (
+        "version: 1\nprojects: []\ntypes: {tool: Tool, web: Web} # kinds\n# next\nthemes: {}\n"
+    )
+
+
+# A flow-style collection written over several lines with a comment inside
+# it: the YAML library keeps the collection and drops that comment, so no
+# edit can keep it. The reviewer's manifest first, then the same in other
+# sections.
+FLOW_WITH_COMMENTS = {
+    "types": (
+        "types: {tool: Tool,  # surviving tool\n  app: App}  # after the brace\n",
+        "# surviving tool",
+    ),
+    "themes": (
+        "themes: {memory: {label: Memory,  # its word\n    description: D}}\n",
+        "# its word",
+    ),
+    "a-member-list": (
+        "families:\n  - id: lamps\n    name: Lamps\n    members: [lantern,  # first\n      kiln]\n",
+        "# first",
+    ),
+    "a-project-entry": (
+        "projects:\n  - {path: forge,  # the forge\n     id: forge}\n",
+        "# the forge",
+    ),
+}
+
+
+def _flow_manifest(section: str) -> str:
+    text, _ = FLOW_WITH_COMMENTS[section]
+    parts = {
+        "projects": "projects:\n  - path: lantern\n  - path: shop\n    companion_of: lantern\n"
+        "    role: sales\n  - path: kiln\n  - path: forge\n",
+        "types": "types:\n  tool: Tool\n",
+        "themes": "themes: {}\n",
+        "families": "families:\n  - id: spare\n    name: Spare\n    members: []\n",
+    }
+    if section == "a-member-list":
+        parts["families"] = text + "  - id: spare\n    name: Spare\n    members: []\n"
+    elif section == "a-project-entry":
+        parts["projects"] = parts["projects"].replace("  - path: forge\n", "") + text.removeprefix(
+            "projects:\n"
+        )
+    else:
+        parts[section] = text
+    return (
+        "version: 1\n"
+        + parts["projects"]
+        + "# Before the vocabularies.\n"
+        + parts["types"]
+        + parts["themes"]
+        + parts["families"]
+    )
+
+
+@pytest.mark.parametrize("name", list(EDITS))
+def test_every_edit_refuses_a_manifest_whose_comment_it_cannot_keep(
+    tmp_path: Path, name: str
+) -> None:
+    _, edit = EDITS[name]
+    path = _manifest(tmp_path, _flow_manifest("types"))
+    before = path.read_bytes()
+    with pytest.raises(me.ManifestEditError, match=r"line \d+ .*# surviving tool.*flow"):
+        edit(path)
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("section", list(FLOW_WITH_COMMENTS))
+def test_a_comment_inside_a_flow_collection_anywhere_is_named(tmp_path: Path, section: str) -> None:
+    path = _manifest(tmp_path, _flow_manifest(section))
+    before = path.read_bytes()
+    comment = FLOW_WITH_COMMENTS[section][1]
+    line = 1 + next(i for i, text in enumerate(before.decode().splitlines()) if comment in text)
+    with pytest.raises(me.ManifestEditError, match=rf"line {line} .*{comment}"):
+        me.set_vocabularies(path, types={"tool": "Tool", "web": "Web"})
+    assert path.read_bytes() == before
