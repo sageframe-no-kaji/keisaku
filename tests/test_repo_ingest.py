@@ -125,6 +125,23 @@ def test_gpl3_license_detected(repo: Path) -> None:
     assert derive_repo_fields(repo)["license"] == "GPL-3.0"
 
 
+@pytest.mark.parametrize(
+    ("head", "expected"),
+    [
+        ("GNU LESSER GENERAL PUBLIC LICENSE\n   Version 2.1, February 1999\n", "LGPL-2.1"),
+        ("GNU LESSER GENERAL PUBLIC LICENSE\n   Version 3, 29 June 2007\n", "LGPL-3.0"),
+        # No version stated: the identifier would be a guess, so there is none.
+        ("GNU LESSER GENERAL PUBLIC LICENSE\n\nSee the terms below.\n", None),
+        ("GNU LESSER GENERAL PUBLIC LICENSE\n   Version 2, June 1991\n", None),
+    ],
+)
+def test_lgpl_is_identified_only_with_its_stated_version(
+    repo: Path, head: str, expected: str | None
+) -> None:
+    (repo / "LICENSE").write_text(head + "\nPreamble.\n", encoding="utf-8")
+    assert derive_repo_fields(repo)["license"] == expected
+
+
 def test_unrecognized_license_stays_silent(repo: Path) -> None:
     (repo / "LICENSE").write_text("Bespoke terms: be excellent.\n", encoding="utf-8")
     assert derive_repo_fields(repo)["license"] is None  # flag by absence, no prose

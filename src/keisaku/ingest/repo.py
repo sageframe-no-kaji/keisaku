@@ -111,13 +111,23 @@ _LICENSE_FILENAMES = ("LICENSE", "LICENSE.md", "LICENSE.txt")
 
 # Pattern to SPDX id, matched against the head of the license file. A
 # recognized licence emits its identifier; an unrecognized one emits None,
-# because prose in an identifier field is invention.
+# because prose in an identifier field is invention. A versioned family
+# is recognized only with the version the file states, and the version must
+# stand whole (`Version 2` is not `Version 2.1`): a licence whose version
+# the file does not establish emits None rather than a guessed version.
 _LICENSE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"MIT License", re.IGNORECASE), "MIT"),
     (re.compile(r"Apache License,?\s+Version 2\.0", re.IGNORECASE), "Apache-2.0"),
-    (re.compile(r"GNU GENERAL PUBLIC LICENSE\s+Version 3", re.IGNORECASE), "GPL-3.0"),
-    (re.compile(r"GNU GENERAL PUBLIC LICENSE\s+Version 2", re.IGNORECASE), "GPL-2.0"),
-    (re.compile(r"GNU LESSER GENERAL PUBLIC LICENSE", re.IGNORECASE), "LGPL-3.0"),
+    (re.compile(r"GNU GENERAL PUBLIC LICENSE\s+Version 3(?![.\d])", re.IGNORECASE), "GPL-3.0"),
+    (re.compile(r"GNU GENERAL PUBLIC LICENSE\s+Version 2(?![.\d])", re.IGNORECASE), "GPL-2.0"),
+    (
+        re.compile(r"GNU LESSER GENERAL PUBLIC LICENSE\s+Version 3(?![.\d])", re.IGNORECASE),
+        "LGPL-3.0",
+    ),
+    (
+        re.compile(r"GNU LESSER GENERAL PUBLIC LICENSE\s+Version 2\.1(?![.\d])", re.IGNORECASE),
+        "LGPL-2.1",
+    ),
     (
         re.compile(
             r"BSD 3-Clause|Redistribution and use.*three conditions", re.IGNORECASE | re.DOTALL

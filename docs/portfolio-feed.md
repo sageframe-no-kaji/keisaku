@@ -66,7 +66,7 @@ Every key is **absent when unset**: a work never carries `null`, an empty list, 
 | `images` | object | `{preview, gallery}`. `preview` is one image; `gallery` a list. An image is `{url, alt, caption}`; `caption` only in the gallery, absent when not written. |
 | `links` | array of links | Where the work can be reached, the first entry canonical. A link is `{label, url, role}`; `url` and `role` may be absent. `role` is `live` (the thing itself), `demo`, `sales` (a page that sells it), or `informational` (a page that explains it). A companion's link appears here, carrying the companion's role. |
 | `repo` | string | The source repository's public address. |
-| `license` | string | An SPDX identifier, when the licence file is one keisaku recognises. |
+| `license` | string | An SPDX identifier, when the licence file is one keisaku recognises, and, for a versioned licence, states its version. |
 | `tech_stack` | string | The languages and frameworks, as one line. |
 | `tags` | array of strings | Free tags, seeded from declared dependencies unless judged. |
 | `created` | string | An ISO date: the first commit, unless judged. |
