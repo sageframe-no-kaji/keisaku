@@ -20,6 +20,7 @@ from a feed. A feed's records carry the live overlay's derived headline, and
 persisting one would save that headline as if it were authored.
 """
 
+from datetime import datetime
 from typing import Any
 
 from pydantic import ValidationError
@@ -27,6 +28,7 @@ from pydantic import ValidationError
 from keisaku.live import home_entry
 from keisaku.manifest import KeisakuManifest, ProjectEntry, check_tag_ids
 from keisaku.models import (
+    SPEC_VERSION,
     Ownership,
     WorkRecord,
     field_key,
@@ -148,8 +150,10 @@ def _derived_identity(entry: ProjectEntry, target: dict[str, Any], field: str) -
     the judgment restores this rather than leaving the record without one.
     For the id that is the manifest entry's declared `id`, when it has one,
     since the refresh seats it; otherwise the default the last refresh
-    recorded, which the next refresh then reads as derived, not judged; and,
-    for a record with no recorded default, a fresh derivation's value.
+    recorded; and, for a record with no recorded default, a fresh
+    derivation's value. The writer records the value as the field's
+    default (`_record_default`), so every later refresh and live read takes
+    the field from its source again.
     """
     if field == "id" and entry.id is not None:
         return entry.id
@@ -158,6 +162,24 @@ def _derived_identity(entry: ProjectEntry, target: dict[str, Any], field: str) -
     if isinstance(defaults, dict) and field in defaults:
         return defaults[field]
     return getattr(derive_entry_record(entry), field)
+
+
+def _record_default(target: dict[str, Any], field: str, value: Any) -> None:
+    """Record `value` as `field`'s derived default on a raw record, so the
+    merge reads the field as derived, not judged: equal to its recorded
+    default, it is replaced by every later derivation. A record with no
+    provenance (one written by hand) gets one that records only this."""
+    key = field_key("provenance")
+    provenance = target.get(key)
+    if not isinstance(provenance, dict):
+        provenance = target[key] = {
+            "generated_at": datetime.now().isoformat(timespec="seconds"),
+            "generator_version": str(SPEC_VERSION),
+        }
+    defaults = provenance.get("derived_defaults")
+    if not isinstance(defaults, dict):
+        defaults = provenance["derived_defaults"] = {}
+    defaults[field] = value
 
 
 def _update_fields(
@@ -180,6 +202,7 @@ def _update_fields(
                 target[key] = value
             elif WorkRecord.model_fields[field].is_required():
                 target[key] = _derived_identity(entry, target, field)
+                _record_default(target, field, target[key])
             else:
                 target.pop(key, None)
         try:
