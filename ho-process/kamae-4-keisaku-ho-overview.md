@@ -1,0 +1,92 @@
+---
+created: 2026-12-12
+status: living
+type: ho-overview
+project: keisaku
+stage: kamae-4
+kamae-chain: concept → system-design → readme → **ho-overview**
+builds-on: kamae-2-keisaku-system-design
+next: per-ho documents in ho-process/hos/
+---
+
+# keisaku — Ho Overview
+
+Eight hos in three phases. The engine ports first, because every face reads it. The faces follow. The last phase makes the tool something a stranger can install, and proves it.
+
+Each ho is one builder session against its own document in `ho-process/hos/`. The orchestrating session writes the ho document, launches the builder, checks the result against the acceptance criteria, and records the close here. The rules in system design §8 bind every ho.
+
+## Phase 0 — Foundation
+
+### ho-00 — Scaffold and chain
+
+The repository, the verification stack, the sealed seed, the system design, this overview, the State Memory. No product code.
+
+**Review:** none. No code.
+
+## Phase 1 — The engine
+
+### ho-01 — The record and the harvesters
+
+`models.py` (the schema of system design §3), `merge.py`, `statefile.py`, `headline.py`, `ingest/repo.py`, `ingest/closeout.py`, `ingest/description.py`, `overlay.py`, with their tests. `docs/state-summary-contract.md` and `docs/description-contract.md`.
+
+Done when a test builds a record for an invented Ho project from its files, and the classification test fixes the field table of §3.2 field for field.
+
+### ho-02 — The manifest and the refresh loop
+
+`manifest.py` (system design §4), `manifest_edit.py`, `refresh.py`, `live.py`, `editorial.py`, `tracking.py`, with their tests.
+
+Done when `refresh` over a manifest of invented projects writes each `.keisaku.json`, leaves a `read_only` project untouched, and a judgment written through `editorial` survives the next refresh.
+
+### ho-03 — The aggregate and the feed
+
+`aggregate.py`, `levels.py` (the general third of the source's `portfolio.py`), `projection.py`, `status_projection.py`, `emit.py`, with their tests. `docs/portfolio-feed.md` and `docs/status-projection.md`.
+
+Done when the three projections are written, and a test proves that no private-face field, no operational edge, no companion, and no project without `visibility: public` appears in `public.json`.
+
+**Review:** yes, at this ho's close, covering ho-01 through ho-03. The schema is what everything else builds on, and the feed is the privacy boundary. Two passes at most.
+
+## Phase 2 — The faces
+
+### ho-04 — Command line, agents, watch
+
+`cli.py` with the new `init` and `add`, `mcp_server.py`, `watch.py`, with their tests. `docs/watch.md` and `docs/mcp-face.md`. `.env.example`.
+
+Done when `keisaku init`, `keisaku add`, `keisaku refresh`, and `keisaku status` run end to end in a temporary folder, and the six MCP tools answer.
+
+### ho-05 — The dashboard
+
+`web/`, `status_page.py`, `chain.py`, `chain_documents.py`, and the templates, with their tests. Headings and controls read from the manifest's `labels`.
+
+Done when `keisaku serve` shows Projects in View and Edit, project detail, the desk, the families editor, and the chain pane for invented projects, and a manifest with no tag levels renders without empty controls.
+
+## Phase 3 — For someone else
+
+### ho-06 — First run and the documents
+
+`README.md` (Kamae 3) written for a Ho practitioner who has never seen keisaku. `APPROACH.md` drafted. `docs/architecture.md`. `examples/` with a manifest and two invented Ho projects a reader can run against. `LICENSE`. A continuous-integration workflow that runs the verification stack.
+
+Done when a fresh clone, following the README alone, reaches a dashboard of the example projects.
+
+### ho-07 — Proof
+
+The tool run against public copies of three real Ho projects, reproducing the two dashboard views shown on the project site. A sweep of the working tree and the whole history for private names, paths, hosts, and credential-shaped strings. The whole-system independent review.
+
+Done when the seed's success criteria are each answered with evidence, except the one that needs ATM's instance.
+
+**Review:** yes. The completed system, by a reviewer from a different model family, per the antagonist-review procedure.
+
+## Gates that are ATM's
+
+- **Voice.** `README.md` and `APPROACH.md` are published under his name. He reads both before release.
+- **Publish.** Creating the public repository, pushing, and the first tag.
+- **Cutover.** Moving his instance onto this tool. Separate work, in his private repository, after publish.
+
+## What is not in this sequence
+
+Everything in system design §9.
+
+## Build record
+
+Appended at each ho close.
+
+- **ho-00 close — 2026-12-12.** Repository scaffolded at a local working folder; no remote. Seed sealed on ATM's ratification. System design and this overview authored by the build agent under his standing go.

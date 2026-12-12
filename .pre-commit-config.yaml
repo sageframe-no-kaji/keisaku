@@ -1,0 +1,58 @@
+# .pre-commit-config.yaml
+#
+# Ho System pre-commit baseline.
+# Install hooks: `pre-commit install`
+# Run manually:  `pre-commit run --all-files`
+
+repos:
+  # General hygiene
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml
+      - id: check-added-large-files
+        args: ['--maxkb=1024']
+      - id: check-merge-conflict
+      - id: detect-private-key
+
+  # Ruff: format then check
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.7.4
+    hooks:
+      - id: ruff-format
+      - id: ruff
+        args: [--fix]
+
+  # mypy: strict type checking
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    rev: v1.13.0
+    hooks:
+      - id: mypy
+        args: [--config-file=pyproject.toml]
+        # Typed runtime deps must be importable in the hook's isolated env so the
+        # pydantic mypy plugin loads and typer's signatures type-check.
+        additional_dependencies:
+          - pydantic>=2
+          - typer>=0.12
+          - pytest>=8.0  # tests/ are type-checked too
+          - types-PyYAML
+          - mcp>=1.28,<2  # the MCP face's SDK; <2 matches uv.lock (1.28.1), mcp 2.x retyped FastMCP
+          - fastapi>=0.115  # the dashboard face
+          - jinja2>=3.1
+          - httpx>=0.27  # TestClient transport, type-checked in tests/
+          - watchdog>=4,<8  # the watch extra; <8 matches uv.lock (7.1.0)
+          - loguru>=0.7,<0.9  # the watch extra; <0.9 matches uv.lock (0.8.0)
+          - ruamel.yaml>=0.19.1,<0.20  # manifest round-trip writes; matches uv.lock (0.19.1)
+
+  # pytest (suite is fast at this stage; runs on every commit)
+  - repo: local
+    hooks:
+      - id: pytest
+        name: pytest
+        entry: uv run pytest
+        language: system
+        pass_filenames: false
+        always_run: true
