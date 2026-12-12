@@ -43,7 +43,7 @@ def _manifest(folder: Path, *entries: str) -> Path:
 
 # ── help ─────────────────────────────────────────────────────────────────────
 
-_COMMANDS = ("init", "add", "refresh", "status", "aggregate", "set", "serve")
+_COMMANDS = ("init", "add", "refresh", "status", "aggregate", "set", "mcp", "serve")
 
 
 def test_bare_invocation_shows_the_help() -> None:
@@ -544,6 +544,35 @@ def test_set_refuses_a_derived_field_an_unknown_project_and_a_bad_value(here: Pa
 )
 def test_parse_value(text: str, value: object) -> None:
     assert parse_value(text) == value
+
+
+# ── mcp ──────────────────────────────────────────────────────────────────────
+
+
+def test_mcp_finds_the_manifest_configures_and_serves(
+    here: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from keisaku import mcp_server
+
+    manifest = _manifest(here)
+    served: list[bool] = []
+    monkeypatch.setattr(mcp_server.server, "run", lambda: served.append(True))
+    monkeypatch.setattr(mcp_server, "_manifest_override", None)
+
+    result = runner.invoke(app, ["mcp"])
+    assert result.exit_code == 0, result.output
+    assert served == [True]
+    assert mcp_server._manifest_override == manifest
+
+
+def test_mcp_without_a_manifest_fails_before_serving(
+    here: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from keisaku import mcp_server
+
+    monkeypatch.setattr(mcp_server.server, "run", lambda: pytest.fail("must not serve"))
+    result = runner.invoke(app, ["mcp"])
+    assert result.exit_code == 1 and "keisaku init" in result.stderr
 
 
 # ── serve ────────────────────────────────────────────────────────────────────

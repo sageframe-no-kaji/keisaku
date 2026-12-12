@@ -16,7 +16,7 @@ authors = [
 ]
 dependencies = [
     "jinja2>=3.1",
-    "mcp>=1.28.1",
+    "mcp>=1.28.1,<2",  # the MCP face uses the 1.x FastMCP server; 2.x renamed and retyped it
     "pydantic>=2",
     "pyyaml>=6.0.3",
     # Manifest round-trip writes: the families editor changes one

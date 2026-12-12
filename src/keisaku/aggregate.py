@@ -606,6 +606,12 @@ def family_dump(family: FamilyEntry, links: list[Link] | None = None) -> dict[st
     return dumped
 
 
+def families_dump(agg: Aggregate) -> list[dict[str, Any]]:
+    """Every family as the full projection carries it, each with the links
+    its companions put on it."""
+    return [family_dump(family, agg.family_links.get(family.id)) for family in agg.families]
+
+
 def full_envelope(agg: Aggregate) -> dict[str, Any]:
     """The full projection's JSON shape: every record verbatim (`state` and
     `_keisaku` intact, since the private faces are this projection's point),
@@ -619,7 +625,7 @@ def full_envelope(agg: Aggregate) -> dict[str, Any]:
         "types": agg.types,
         "themes": {key: theme.model_dump(exclude_none=True) for key, theme in agg.themes.items()},
         "doors": [door.model_dump(exclude_none=True) for door in agg.doors],
-        "families": [family_dump(f, agg.family_links.get(f.id)) for f in agg.families],
+        "families": families_dump(agg),
         "works": [dump_record(record) for record in agg.records],
         "edges": [edge.dump() for edge in agg.edges],
         "drift": agg.drift.dump(),

@@ -15,6 +15,7 @@ from keisaku.status_projection import (
     PendingRecord,
     cold_members,
     compose_status,
+    needs_me_order,
     pending_registration,
     status_envelope,
     status_row,
@@ -365,3 +366,21 @@ def test_pending_registration_finds_a_registered_project_without_a_record(tmp_pa
     assert pending_registration(manifest, "app") is None  # it has a record
     assert pending_registration(manifest, "vanished") is None  # no declared id, no folder
     assert pending_registration(manifest, "nowhere") is None
+
+
+def test_needs_me_order_puts_blocked_then_stale_then_newest_first() -> None:
+    def row(
+        name: str, as_of: str | None, *, blocked: bool = False, stale: bool = False
+    ) -> dict[str, Any]:
+        return {"id": name, "as_of": as_of, "blocked": blocked, "stale": stale}
+
+    rows = [
+        row("undated", None),
+        row("old", "2026-01-01"),
+        row("new", "2026-06-01"),
+        row("stale", "2026-02-01", stale=True),
+        row("blocked", "2026-01-15", blocked=True),
+        row("tie", "2026-06-01"),
+    ]
+    order = [r["id"] for r in needs_me_order(rows)]
+    assert order == ["blocked", "stale", "new", "tie", "old", "undated"]

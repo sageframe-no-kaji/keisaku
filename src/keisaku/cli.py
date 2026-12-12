@@ -417,6 +417,25 @@ def set_command(
         typer.echo(f"Set {field} on {work_id}: {json.dumps(parsed, ensure_ascii=False)}")
 
 
+# ── mcp ─────────────────────────────────────────────────────────────────────
+
+
+@app.command()
+def mcp(manifest_path: _ManifestOption = None) -> None:
+    """Serve the agent tools over stdio, for an MCP client such as Claude Code.
+
+    Six tools: overview, needs_me, work_state, graph, drift, and
+    set_editorial. Every read is derived at call time; the manifest is
+    found once, here, and read again at every call.
+    """
+    manifest_file = _manifest_file(manifest_path)
+    # The SDK import is heavy beside the other commands; only `mcp` pays it.
+    from keisaku import mcp_server
+
+    mcp_server.configure(manifest_file)
+    mcp_server.server.run()
+
+
 # ── serve ───────────────────────────────────────────────────────────────────
 
 

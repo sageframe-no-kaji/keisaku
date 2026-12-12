@@ -1,14 +1,18 @@
 """A first run, end to end, as a new user meets keisaku: a temporary folder,
-no manifest anywhere, two invented Ho projects, and nothing but the command
-line."""
+no manifest anywhere, two invented Ho projects, the command line, and then
+the agent tools over the same folder."""
 
 import json
 from pathlib import Path
+from typing import Any
 
+import anyio
 import pytest
+from mcp.shared.memory import create_connected_server_and_client_session
 from typer.testing import CliRunner
 
 from conftest import make_project
+from keisaku import mcp_server
 from keisaku.cli import app
 from keisaku.manifest import MANIFEST_FILENAME, load_manifest
 from keisaku.statefile import state_file_path
@@ -84,3 +88,47 @@ def test_a_first_run_from_nothing_to_three_projections(first_run: Path) -> None:
     keisaku("refresh")
     lantern = json.loads(state_file_path(first_run / "lantern").read_text(encoding="utf-8"))
     assert lantern["works"][0]["importance"] == 7
+
+
+def test_the_six_agent_tools_answer_over_the_same_folder(
+    first_run: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keisaku("init")
+    keisaku("add", "lantern")
+    keisaku("add", "orchard")
+    keisaku("refresh")
+    monkeypatch.setattr(mcp_server, "_manifest_override", None)  # found by the lookup, as in use
+
+    async def go() -> None:
+        async with create_connected_server_and_client_session(mcp_server.server) as session:
+            calls: list[tuple[str, dict[str, Any]]] = [
+                ("overview", {}),
+                ("needs_me", {}),
+                ("work_state", {"work_id": "orchard"}),
+                ("graph", {}),
+                ("drift", {}),
+                ("set_editorial", {"work_id": "lantern", "field": "importance", "value": 7}),
+            ]
+            answers: dict[str, dict[str, Any]] = {}
+            for tool, arguments in calls:
+                result = await session.call_tool(tool, arguments)
+                assert not result.isError, (tool, result.content)
+                assert result.structuredContent is not None, tool
+                answers[tool] = result.structuredContent
+            assert [row["id"] for row in answers["overview"]["works"]] == ["lantern", "orchard"]
+            assert answers["needs_me"]["works"][0]["id"] == "orchard"  # blocked first
+            assert answers["work_state"]["status"]["blocked"] is True
+            assert answers["graph"]["edges"] == []
+            assert answers["drift"]["count"] == 0
+            assert answers["set_editorial"]["work"]["importance"] == 7
+
+            refused = await session.call_tool(
+                "set_editorial", {"work_id": "lantern", "field": "last_updated", "value": "x"}
+            )
+            assert refused.isError
+            assert "derived" in str(refused.content)
+
+    anyio.run(go)
+    lantern = json.loads(state_file_path(first_run / "lantern").read_text(encoding="utf-8"))
+    assert lantern["works"][0]["importance"] == 7
+    assert lantern["works"][0]["last_updated"] != "x"

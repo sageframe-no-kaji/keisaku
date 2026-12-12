@@ -197,6 +197,14 @@ def status_row(
     }
 
 
+def needs_me_order(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Status rows in the order of attention: blocked first, then stale,
+    then the newest `as_of` (a null `as_of` last); ties keep their input
+    order. Every face that lists what needs a person uses this one order."""
+    newest = sorted(rows, key=lambda row: row["as_of"] or "", reverse=True)  # stable, so ties hold
+    return sorted(newest, key=lambda row: (row["blocked"] is not True, row["stale"] is not True))
+
+
 def status_envelope(agg: StatusAggregate, today: date | None = None) -> dict[str, Any]:
     """The emitted shape: `keisaku` (the spec version), `generated_at`,
     `works` (the members' rows), and `drift` (the full ledger). `today` is
