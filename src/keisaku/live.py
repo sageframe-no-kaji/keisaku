@@ -24,12 +24,13 @@ the pipeline), and `status_projection` (the membership), which keeps the
 import direction acyclic.
 """
 
+from dataclasses import dataclass
+
 from keisaku.aggregate import (
     Aggregate,
     DriftReport,
     RepoOrigin,
     assemble,
-    load_entry_records,
     load_overlaid_records,
     stamp_entry,
     usable_root,
@@ -40,7 +41,7 @@ from keisaku.manifest import KeisakuManifest, ProjectEntry
 from keisaku.merge import merge
 from keisaku.models import WorkRecord
 from keisaku.overlay import overlay_live
-from keisaku.refresh import derive_entry_record, live_id
+from keisaku.refresh import derive_entry_record
 from keisaku.statefile import StateFileError, read_state_file, state_file_path
 from keisaku.status_projection import StatusAggregate, with_members
 
@@ -86,27 +87,69 @@ def live_records(manifest: KeisakuManifest, drift: DriftReport) -> list[tuple[Wo
     return records
 
 
-def home_entries(manifest: KeisakuManifest, work_id: str) -> list[ProjectEntry]:
-    """Every manifest entry with a record that carries `work_id`, in manifest
-    order: where a write would land is where the lookup looks. For a
-    writable project that is its state file, so a project not yet refreshed
-    has no home; a read-only project's record is derived.
-    """
-    homes: list[ProjectEntry] = []
+@dataclass(frozen=True)
+class Identity:
+    """The ids one manifest entry answers to. `persisted` are the ids of
+    the valid records in its state file, the ones a write can land on.
+    `answers` adds every other route a face reaches the entry by: the ids
+    the live read gives it (a fresh derivation merged over the file, which
+    can differ from the file's while it awaits a refresh), and, when it has
+    no readable record or its folder cannot be read, its registered id
+    (the pending row's, and the one stop-tracking finds it by)."""
+
+    persisted: frozenset[str]
+    answers: frozenset[str]
+
+
+def identity(entry: ProjectEntry) -> Identity:
+    """`entry`'s ids by every route (`Identity`), worked out without
+    deriving anything: the live read's ids depend only on the derived id,
+    which is the registered one, and on the file, so the merge is run
+    against a stand-in record carrying that id."""
+    registered = entry.registered_id()
+    if entry.read_only or entry.root_problem() is not None:
+        return Identity(frozenset(), frozenset({registered}))
+    try:
+        envelope = read_state_file(state_file_path(entry.root()))
+    except StateFileError:
+        envelope = None
+    works = [raw for raw, _ in valid_works(envelope, "", DriftReport())]
+    persisted = frozenset(str(raw["id"]) for raw in works)
+    stand_in = WorkRecord(id=registered, name=registered)
+    live = frozenset(record.id for record in merge({"works": works}, [stand_in]))
+    return Identity(persisted, persisted | live)
+
+
+def answering_entries(manifest: KeisakuManifest, work_id: str) -> list[ProjectEntry]:
+    """Every manifest entry that answers to `work_id` by any route
+    (`identity`), in manifest order. The one place a face resolves an id to
+    projects: the focused read derives these, the dashboard marks an id
+    more than one answers to, and every write by id (`home_entry`, stop-
+    tracking) refuses unless exactly one answers."""
+    return [entry for entry in manifest.projects if work_id in identity(entry).answers]
+
+
+def shared_ids(manifest: KeisakuManifest) -> frozenset[str]:
+    """The ids more than one manifest entry answers to: the ids no write
+    can address."""
+    seen: set[str] = set()
+    shared: set[str] = set()
     for entry in manifest.projects:
-        scratch = DriftReport()  # the lookup reports nothing; the feeds flag for themselves
-        if any(record.id == work_id for record, _ in load_entry_records(entry, scratch)):
-            homes.append(entry)
-    return homes
+        for work_id in identity(entry).answers:
+            (shared if work_id in seen else seen).add(work_id)
+    return frozenset(shared)
 
 
 def home_entry(manifest: KeisakuManifest, work_id: str) -> ProjectEntry | None:
-    """The one manifest entry whose record carries `work_id`, for a writer.
-    None for an unknown id. Raises ValueError when several entries carry it:
-    a write names only the id, so it cannot tell which home was meant, and
-    landing in the first would put the judgment on the wrong project.
+    """The one manifest entry a write by `work_id` lands on. Raises
+    ValueError when more than one entry answers to the id by any route
+    (`answering_entries`): a write names only the id, so it cannot tell
+    which project was meant, and the reads show them all. None when none
+    answers, or when the one that does is writable but no record in its
+    state file carries the id yet (it needs a refresh first). A read-only
+    entry is returned, for the writer to refuse by name.
     """
-    homes = home_entries(manifest, work_id)
+    homes = answering_entries(manifest, work_id)
     if len(homes) > 1:
         raise ValueError(
             f"{work_id!r} is the id of more than one project "
@@ -114,23 +157,10 @@ def home_entry(manifest: KeisakuManifest, work_id: str) -> ProjectEntry | None:
             "id first: an `id` on its manifest entry, or, where an id judgment caused the "
             "collision, the `id` in that project's .keisaku.json"
         )
-    return homes[0] if homes else None
-
-
-def _focused_homes(manifest: KeisakuManifest, work_id: str) -> list[ProjectEntry]:
-    """The entries a focused read derives live, in manifest order: those
-    whose persisted records carry `work_id`, and, so that a project
-    registered but not yet refreshed is found as the full live read finds
-    it, those with no readable record whose live derivation would carry it.
-    Empty for an id no registered project carries."""
-    homes: list[ProjectEntry] = []
-    for entry in manifest.projects:
-        records = load_entry_records(entry, DriftReport())  # the feeds flag for themselves
-        if any(record.id == work_id for record, _ in records) or (
-            not records and entry.root().exists() and live_id(entry) == work_id
-        ):
-            homes.append(entry)
-    return homes
+    if not homes:
+        return None
+    home = homes[0]
+    return home if home.read_only or work_id in identity(home).persisted else None
 
 
 def compose_live(manifest: KeisakuManifest) -> StatusAggregate:
@@ -144,16 +174,17 @@ def compose_live(manifest: KeisakuManifest) -> StatusAggregate:
 
 
 def compose_focused(manifest: KeisakuManifest, work_id: str) -> Aggregate:
-    """The single-project fast path: derive the project's home entries live
-    (more than one when the id collides, which the drift report flags; a
-    project not yet refreshed is found by the id its derivation would give
-    it), read every other project from disk, then the view pipeline over the
-    union. Sound because `relationships` is editorial: a sibling's state file
-    carries its declared edges exactly as a live derivation would, and the
+    """The single-project fast path: derive live every entry that answers
+    to the id (`answering_entries`: more than one when the id collides,
+    which the drift report flags; a project not yet refreshed is found by
+    the id its derivation will give it), read every other project from
+    disk, then the view pipeline over the union. Sound because
+    `relationships` is editorial: a sibling's state file carries its
+    declared edges exactly as a live derivation would, and the
     siblings' derived fields are not what this call is for. An unknown id
     degrades to the plain persisted compose; the caller reports the miss.
     """
-    homes = _focused_homes(manifest, work_id)
+    homes = answering_entries(manifest, work_id)
     drift = DriftReport()
     origins: list[tuple[WorkRecord, str]] = []
     for entry in manifest.projects:

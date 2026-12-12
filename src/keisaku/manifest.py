@@ -170,6 +170,13 @@ def resolve_path(path: Path, base: Path | None = None) -> Path:
 # ── The entries ─────────────────────────────────────────────────────────────
 
 
+def folder_id(root: Path) -> str:
+    """The id a derivation gives a project from its folder: the folder's
+    name in kebab-case, the path resolved first (so `.` and a link name the
+    folder itself), or the name as it is when nothing of it survives."""
+    return kebab(root.resolve().name) or root.name
+
+
 # What `root_problem` says of a folder that is not there at all.
 MISSING = "missing"
 
@@ -255,9 +262,11 @@ class ProjectEntry(BaseModel):
         return self
 
     def registered_id(self) -> str:
-        """The project's id as registered: the declared `id`, else the
-        kebab-case form of its folder name. Used when no state file exists."""
-        return self.id or kebab(self.path.name)
+        """The project's id as registered: the declared `id`, else its
+        folder's (`folder_id`). This is the id a fresh derivation gives the
+        project's record, which seats the declared id, so a project with no
+        readable record answers to the id it will carry once refreshed."""
+        return self.id or folder_id(self.root())
 
     def companion_family(self) -> str | None:
         """The family a companion belongs to, when its target is one."""

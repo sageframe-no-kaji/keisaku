@@ -20,7 +20,7 @@ from fastapi import HTTPException, Request
 from fastapi.templating import Jinja2Templates
 
 from keisaku.editorial import write_editorial
-from keisaku.live import home_entries
+from keisaku.live import answering_entries
 from keisaku.manifest import KeisakuManifest, load_manifest
 from keisaku.models import Availability, Usage, WorkRecord
 from keisaku.statefile import state_file_path
@@ -111,7 +111,7 @@ def edit_home(manifest: KeisakuManifest, record: WorkRecord, root: Path | None =
     when the project lies inside a read-only folder. `root` is the project's
     folder when the caller knows it; otherwise it is looked up by id."""
     if root is None:
-        homes = home_entries(manifest, record.id)
+        homes = answering_entries(manifest, record.id)
         if not homes:
             return "source"
         root = homes[0].root()

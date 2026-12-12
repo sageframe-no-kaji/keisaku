@@ -471,6 +471,9 @@ def test_an_unusable_project_folder_does_not_stop_the_faces(
     dashboard = client(pair)
     for page in ("/", "/desk", "/families", "/work/healthy"):
         assert dashboard.get(page).status_code == 200, page
-    # The broken registration can still be found and removed by its id.
-    assert "broken" in dashboard.get("/desk").text
-    assert dashboard.get("/work/broken/stop-tracking").status_code == 200
+    # The broken registration can still be found and removed by its
+    # registered id (a dangling link's is its target's, as a derivation
+    # through the link gave it).
+    registered = load_manifest(pair).projects[0].registered_id()
+    assert registered in dashboard.get("/desk").text
+    assert dashboard.get(f"/work/{registered}/stop-tracking").status_code == 200

@@ -4,10 +4,11 @@ Removal is a judgment about the manifest, never about the project: the
 project's folder and its state file stay exactly as they were. It is refused
 while anything still depends on the project (a family that holds it, a
 companion that points at it, a relationship that names it) and when the
-registration is ambiguous (several entries carry the id, or one entry carries
-several records or an unreadable one). The person resolves those first. A
-project whose folder no longer exists is found by the id it was registered
-under (its declared `id`, else its folder's name) and removed like any other.
+registration is ambiguous (several entries answer to the id by any route,
+`live.answering_entries`, or one entry carries several records or an
+unreadable one). The person resolves those first. A project whose folder no
+longer exists, or cannot be read, is found by the id it was registered under
+(its declared `id`, else its folder's) and removed like any other.
 
 `stop_target` explains a removal before it happens; `stop_tracking` performs
 it, checking again under the manifest's lock against the revision the person
@@ -21,6 +22,7 @@ from ruamel.yaml.comments import CommentedMap
 
 from keisaku import manifest_edit
 from keisaku.aggregate import DriftReport
+from keisaku.live import answering_entries
 from keisaku.manifest import KeisakuManifest, ProjectEntry, parse_manifest
 from keisaku.models import NarrativeEdge, WorkRecord
 from keisaku.status_projection import entry_members
@@ -49,18 +51,20 @@ def stop_target(manifest: KeisakuManifest, work_id: str) -> Registration:
     registration is ambiguous or something depends on the project."""
     matches: list[Registration] = []
     records: list[WorkRecord] = []
+    answering = answering_entries(manifest, work_id)
     for index, entry in enumerate(manifest.projects):
+        answers = any(entry is other for other in answering)
         if entry.root_problem() is not None:
             # A folder that is gone, or cannot be read, has no records to
             # read; its registration answers to the id it was registered
             # under, so it can still be removed.
-            if entry.registered_id() == work_id:
+            if answers:
                 matches.append(Registration(str(entry.path), index))
             continue
         drift = DriftReport()
         members = _cold_members(entry, drift)
         records.extend(members)
-        if not any(record.id == work_id for record in members):
+        if not answers:
             continue
         if len(members) != 1 or any("unreadable-state-file" in issue for issue in drift.missing):
             raise manifest_edit.ManifestEditError(

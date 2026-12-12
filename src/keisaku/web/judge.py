@@ -34,7 +34,7 @@ from keisaku import manifest_edit
 from keisaku.aggregate import DriftReport, assemble
 from keisaku.chain_documents import Document, document_links
 from keisaku.editorial import write_editorial
-from keisaku.live import home_entries, home_entry
+from keisaku.live import answering_entries, home_entry, shared_ids
 from keisaku.manifest import KeisakuManifest
 from keisaku.models import WorkRecord
 from keisaku.status_page import (
@@ -74,13 +74,15 @@ OPENERS = {"darwin": "/usr/bin/open", "linux": "/usr/bin/xdg-open"}
 UNAVAILABLE = "This document is no longer available. Read the page again to refresh the chain."
 
 
-def ambiguous_ids(records: list[WorkRecord]) -> frozenset[str]:
-    """The ids more than one record carries."""
+def ambiguous_ids(manifest: KeisakuManifest, records: list[WorkRecord]) -> frozenset[str]:
+    """The ids that cannot be edited by id: those more than one row
+    carries, and those more than one project answers to by any route
+    (`live.shared_ids`), which every write refuses."""
     seen: set[str] = set()
     repeated: set[str] = set()
     for record in records:
         (repeated if record.id in seen else seen).add(record.id)
-    return frozenset(repeated)
+    return frozenset(repeated) | shared_ids(manifest)
 
 
 def page_judgments(
@@ -90,7 +92,7 @@ def page_judgments(
     from beside a cold read of the persisted records (the authored values
     before any compose stamp), and the ids that cannot be edited because
     more than one project carries them."""
-    ambiguous = ambiguous_ids(status.members)
+    ambiguous = ambiguous_ids(manifest, status.members)
     persisted = {record.id: record for record in cold_members(manifest)}
     names = {record.id: record.name for record in status.members}
     judgments = {
@@ -116,7 +118,7 @@ def one_judgment(manifest: KeisakuManifest, work_id: str) -> Judgments | None:
         return None
     entries = [home, *(e for e in manifest.projects if e.companion_of == work_id and e is not home)]
     if home.companion_of and home.companion_family() is None:
-        parents = home_entries(manifest, home.companion_of)
+        parents = answering_entries(manifest, home.companion_of)
         if len(parents) == 1 and parents[0] not in entries:
             entries.append(parents[0])
     drift = DriftReport()  # the fragment reports nothing; the page's drift report does
@@ -250,7 +252,7 @@ def register(app: FastAPI, holder: ManifestHolder) -> None:
         manifest = holder.current()
         if pending_registration(manifest, work_id) is not None:
             return pending_response()
-        if not home_entries(manifest, work_id):
+        if not answering_entries(manifest, work_id):
             raise HTTPException(status_code=404, detail=f"unknown project: {work_id!r}")
         error = None
         try:
@@ -278,7 +280,9 @@ def register(app: FastAPI, holder: ManifestHolder) -> None:
             if via:
                 # Only a companion of this project puts a link on it, so only
                 # such a companion's role is changed from this project's form.
-                if not any(e.companion_of == work_id for e in home_entries(manifest, str(via))):
+                if not any(
+                    e.companion_of == work_id for e in answering_entries(manifest, str(via))
+                ):
                     raise ValueError(f"{via} is not a companion of {work_id}")
                 holder.accept(manifest_edit.set_companion_role(holder.path, str(via), value))
                 manifest = holder.current()

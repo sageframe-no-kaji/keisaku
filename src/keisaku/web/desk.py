@@ -24,7 +24,7 @@ from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
 from keisaku.aggregate import DriftReport, assemble
-from keisaku.live import home_entries
+from keisaku.live import answering_entries
 from keisaku.manifest import KeisakuManifest
 from keisaku.models import WorkRecord
 from keisaku.status_page import STAGE_ORDER, EditHome, PageLevels
@@ -204,10 +204,10 @@ def one_row(manifest: KeisakuManifest, work_id: str) -> WorkRecord | None:
     if pending is not None:
         return pending
     drift = DriftReport()
-    for entry in home_entries(manifest, work_id):
+    for entry in answering_entries(manifest, work_id):
         origins = entry_members(entry, drift)
         if entry.companion_of and entry.companion_family() is None:
-            parents = home_entries(manifest, entry.companion_of)
+            parents = answering_entries(manifest, entry.companion_of)
             if len(parents) == 1 and parents[0] is not entry:
                 origins.extend(entry_members(parents[0], drift))
         agg = assemble(manifest, origins, drift)
@@ -223,7 +223,7 @@ def register(app: FastAPI, holder: ManifestHolder) -> None:
         manifest = holder.current()
         levels = PageLevels.from_manifest(manifest)
         status = compose_status(manifest)
-        ambiguous = ambiguous_ids(status.members)
+        ambiguous = ambiguous_ids(manifest, status.members)
         rows, applied = sort_rows(
             [
                 desk_row(
@@ -287,7 +287,7 @@ def register(app: FastAPI, holder: ManifestHolder) -> None:
                     record,
                     manifest,
                     levels,
-                    ambiguous=len(home_entries(manifest, work_id)) > 1,
+                    ambiguous=len(answering_entries(manifest, work_id)) > 1,
                 ),
                 "availability_options": AVAILABILITY,
                 "door_options": levels.doors,

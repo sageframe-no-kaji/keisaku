@@ -20,8 +20,8 @@ from typing import Any
 
 from keisaku.ingest.closeout import load_state_block
 from keisaku.ingest.description import parse_description
-from keisaku.ingest.repo import derive_repo_fields, kebab
-from keisaku.manifest import MISSING, KeisakuManifest, ProjectEntry
+from keisaku.ingest.repo import derive_repo_fields
+from keisaku.manifest import MISSING, KeisakuManifest, ProjectEntry, folder_id
 from keisaku.merge import merge, merge_record
 from keisaku.models import SPEC_VERSION, KeisakuProvenance, Link, WorkRecord
 from keisaku.statefile import (
@@ -127,19 +127,6 @@ def _as_list(value: object) -> list[object]:
 
 def _opt_str(value: object) -> str | None:
     return value if isinstance(value, str) else None
-
-
-def folder_id(repo_root: Path) -> str:
-    """The id a derivation gives a project from its folder: the folder's
-    name in kebab-case, or the name as it is when nothing of it survives."""
-    return kebab(repo_root.resolve().name) or repo_root.name
-
-
-def live_id(entry: ProjectEntry) -> str:
-    """The id a fresh derivation gives a manifest entry's record, without
-    deriving it: its declared `id`, else its folder's (`derive_entry_record`
-    seats the declared one)."""
-    return entry.id or folder_id(entry.root())
 
 
 def derive_entry_record(entry: ProjectEntry, root: Path | None = None) -> WorkRecord:
