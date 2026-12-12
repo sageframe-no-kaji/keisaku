@@ -88,7 +88,7 @@ def _git(repo_root: Path, *args: str) -> str | None:
             errors="replace",
             check=True,
         )
-    except (subprocess.CalledProcessError, FileNotFoundError):
+    except (subprocess.CalledProcessError, OSError):  # no git, or a folder git cannot enter
         return None
     out = result.stdout.strip()
     return out or None

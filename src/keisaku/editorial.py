@@ -35,7 +35,7 @@ from keisaku.models import (
 )
 from keisaku.refresh import derive_entry_record
 from keisaku.statefile import (
-    read_state_file,
+    read_state_for_rewrite,
     read_works,
     state_edit,
     state_file_path,
@@ -169,7 +169,7 @@ def _update_fields(
     path = state_file_path(entry.root())
     manifest.require_writable_source(path)
     with state_edit(path):
-        works = read_works(read_state_file(path))
+        works = read_works(read_state_for_rewrite(path))
         targets = [w for w in works if isinstance(w, dict) and w.get("id") == work_id]
         if len(targets) != 1:
             raise ValueError(f"expected one record for {work_id!r}; found {len(targets)}")

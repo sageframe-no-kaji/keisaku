@@ -21,11 +21,12 @@ from typing import Any
 from keisaku.ingest.closeout import load_state_block
 from keisaku.ingest.description import parse_description
 from keisaku.ingest.repo import derive_repo_fields, kebab
-from keisaku.manifest import KeisakuManifest, ProjectEntry
+from keisaku.manifest import MISSING, KeisakuManifest, ProjectEntry
 from keisaku.merge import merge, merge_record
 from keisaku.models import SPEC_VERSION, KeisakuProvenance, Link, WorkRecord
 from keisaku.statefile import (
     read_state_file,
+    read_state_for_rewrite,
     state_edit,
     state_file_path,
     write_state_file,
@@ -170,7 +171,7 @@ def refresh_repo(
     path = state_file_path(repo_root)
     derived = derive_record(repo_root, contract_path)
     with state_edit(path) if write else nullcontext():
-        existing = read_state_file(path)
+        existing = (read_state_for_rewrite if write else read_state_file)(path)
         merged = merge(existing, [derived])
         if write:
             write_state_file(path, merged)
@@ -244,7 +245,8 @@ def refresh_all(
 
     Guarded per entry: a read-only project, or one whose state file would
     land inside a read-only project's folder, is skipped and reported; a
-    missing root is skipped; a root with no git repository is skipped and
+    missing root is skipped; a root that is not a folder, or cannot be read,
+    is reported as failed; a root with no git repository is skipped and
     reported, because its derivation would null the persisted git facts; a
     null git date never overwrites a known one; and an entry that raises (an
     unreadable state file, a broken source) is reported and left untouched
@@ -256,7 +258,11 @@ def refresh_all(
         if entry.read_only or manifest.read_only_source(state_file_path(root)) is not None:
             report.read_only.append(root)
             continue
-        if not root.is_dir():
+        problem = entry.root_problem()
+        if problem == MISSING:
+            continue
+        if problem is not None:
+            report.failed.append((root, f"unusable project folder: {problem}"))
             continue
         root = root.resolve()
         if not (resolve_repo_root(root) / ".git").exists():
@@ -266,7 +272,7 @@ def refresh_all(
         try:
             derived = derive_entry_record(entry, root)
             with state_edit(path):
-                prior = read_state_file(path)
+                prior = read_state_for_rewrite(path)
                 merged = _keep_known_git_dates(
                     merge(prior, [derived]), prior, history_found=derived.created is not None
                 )

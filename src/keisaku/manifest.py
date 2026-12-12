@@ -170,6 +170,29 @@ def resolve_path(path: Path, base: Path | None = None) -> Path:
 # ── The entries ─────────────────────────────────────────────────────────────
 
 
+# What `root_problem` says of a folder that is not there at all.
+MISSING = "missing"
+
+
+def root_problem(root: Path) -> str | None:
+    """Why a project's folder cannot be read, or None when it can: `MISSING`
+    when nothing is there (a dangling link included), "not a folder" when a
+    file stands in its place, else the reason it cannot be listed or entered
+    (no permission). A project is read only through a folder that can be."""
+    try:
+        if not root.exists():
+            return MISSING
+        if not root.is_dir():
+            return "not a folder"
+        with os.scandir(root):
+            pass
+    except OSError as exc:
+        return exc.strerror or type(exc).__name__
+    if not os.access(root, os.R_OK | os.X_OK):
+        return "permission denied"
+    return None
+
+
 class ProjectEntry(BaseModel):
     """One project keisaku reads.
 
@@ -247,6 +270,10 @@ class ProjectEntry(BaseModel):
         """The project's folder made concrete (`resolve_path`): the path the
         harvesters walk."""
         return resolve_path(self.path, self._base)
+
+    def root_problem(self) -> str | None:
+        """Why this project's folder cannot be read, or None (`root_problem`)."""
+        return root_problem(self.root())
 
 
 FamilyRole = Literal["lead", "member", "attached"]

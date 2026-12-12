@@ -295,7 +295,7 @@ class WatchSet:
     are declared. `k6_dirs` are the process folders (`ho-process/`, and
     `ho-process-private/` for the nested-private posture) of the projects
     that declare no `contract_path`, where a Kamae 6 appearing for the first
-    time counts. `skipped` are project folders that do not exist.
+    time counts. `skipped` are project folders that do not exist or cannot be read.
     `editorial_files` are the writable projects' state files. Every path is
     absolute with its directory part resolved."""
 
@@ -354,7 +354,7 @@ def resolve_watch_set(manifest: KeisakuManifest, manifest_path: Path) -> WatchSe
     )
     for entry in manifest.projects:
         root = entry.root()
-        if not root.is_dir():
+        if entry.root_problem() is not None:
             watch_set.skipped.append(root)
             continue
         root = root.resolve()

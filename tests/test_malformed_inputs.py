@@ -13,7 +13,9 @@ before.
 """
 
 import json
-from collections.abc import Callable
+import os
+import shutil
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +25,7 @@ from mcp.shared.memory import create_connected_server_and_client_session
 from typer.testing import CliRunner
 
 from conftest import make_project, write_state
+from dashboard_kit import client
 from keisaku import mcp_server
 from keisaku.aggregate import compose
 from keisaku.cli import app
@@ -76,6 +79,25 @@ def _non_record_beside_a_valid_one(root: Path) -> None:
     write_state(root, {"id": "broken", "name": "Broken", "importance": 3}, "not a record")  # type: ignore[arg-type]  # a non-dict entry is the case under test
 
 
+def _raw_state(text: str) -> Break:
+    def brk(root: Path) -> None:
+        _state(root).write_text(text, "utf-8")
+
+    return brk
+
+
+def _record(**fields: Any) -> Break:
+    """A state file holding one record for `broken` that someone has judged
+    (importance 4), with `fields` on top."""
+
+    def brk(root: Path) -> None:
+        write_state(root, {"id": "broken", "name": "Hand Named", "importance": 4, **fields})
+
+    return brk
+
+
+_PROVENANCE = {"generated_at": "2026-01-01T00:00:00", "generator_version": "1"}
+
 # The state-file cases: the refresh must fail the entry and keep its bytes.
 STATE_BREAKS: dict[str, Break] = {
     "array": _as_array,
@@ -85,6 +107,25 @@ STATE_BREAKS: dict[str, Break] = {
     "provenance-not-a-mapping": _provenance_not_a_mapping,
     "defaults-not-a-mapping": _defaults_not_a_mapping,
     "non-record-sibling": _non_record_beside_a_valid_one,
+    # An empty container where a mapping belongs is still the wrong type.
+    "provenance-an-empty-array": _record(_keisaku=[]),
+    "defaults-an-empty-array": _record(_keisaku={**_PROVENANCE, "derived_defaults": []}),
+    "provenance-sources-not-a-mapping": _record(_keisaku={**_PROVENANCE, "sources": ["x"]}),
+    "provenance-incomplete": _record(_keisaku={"derived_defaults": {"name": "Broken"}}),
+    # The envelope: every shape but `{"keisaku": 1, "works": [...]}`.
+    "no-works-key": _raw_state('{"id": "broken", "name": "Hand Named", "importance": 4}\n'),
+    "an-empty-object": _raw_state("{}\n"),
+    "an-unknown-envelope-key": _raw_state('{"keisaku": 1, "works": [], "note": "keep this"}\n'),
+    "another-envelope-version": _raw_state('{"keisaku": 2, "works": []}\n'),
+    "an-envelope-version-not-a-number": _raw_state('{"keisaku": "1", "works": []}\n'),
+    # A record of the wrong shape at each level a reader touches: a derived
+    # field, an override, an editorial value, a link, a relationship.
+    "derived-field-of-the-wrong-type": _record(license=5),
+    "override-of-the-wrong-type": _record(tags="lamp"),
+    "editorial-of-the-wrong-type": _record(visibility="everyone"),
+    "link-of-the-wrong-shape": _record(links=[{"url": "https://x.example"}]),
+    "relationship-of-the-wrong-shape": _record(relationships=[{"type": "inspired_by"}]),
+    "id-not-a-string": _record(id=7),
 }
 
 
@@ -300,3 +341,136 @@ def test_a_companions_unparseable_link_never_stops_composition(tmp_path: Path) -
     write_editorial(load_manifest(path), "site", "links", links[:1])
     agg = compose(load_manifest(path))
     assert "companion-no-url: site" in agg.drift.graph
+
+
+# ── a record keisaku would have to drop part of ──────────────────────────────
+
+
+def test_a_record_with_a_key_keisaku_does_not_know_is_kept_whole(pair: Path) -> None:
+    broken = pair.parent / "broken"
+    _record(importnace=7)(broken)  # a misspelt judgment: rewriting would drop it
+    kept = _state(broken).read_bytes()
+    report = refresh_all(load_manifest(pair))
+    assert [(failed, "importnace" in why) for failed, why in report.failed] == [
+        (_state(broken), True)
+    ]
+    assert _state(broken).read_bytes() == kept
+    with pytest.raises(ValueError, match="importnace"):
+        write_editorial(load_manifest(pair), "broken", "importance", 5)
+    assert _state(broken).read_bytes() == kept
+    _every_read_carries_on(pair)
+
+
+@pytest.mark.parametrize("brk", STATE_BREAKS.values(), ids=list(STATE_BREAKS))
+def test_a_judgment_is_never_written_into_a_malformed_state_file(pair: Path, brk: Break) -> None:
+    broken = pair.parent / "broken"
+    brk(broken)
+    kept = _state(broken).read_bytes() if _state(broken).is_file() else None
+    with pytest.raises(ValueError):
+        write_editorial(load_manifest(pair), "broken", "importance", 5)
+    if kept is not None:
+        assert _state(broken).read_bytes() == kept
+
+
+@pytest.mark.parametrize(
+    "text", ['{"keisaku": 1, "works": []}\n', '{"works": []}\n'], ids=["versioned", "bare"]
+)
+def test_a_valid_empty_state_file_is_refreshed(pair: Path, text: str) -> None:
+    broken = pair.parent / "broken"
+    _state(broken).write_text(text, "utf-8")
+    report = refresh_all(load_manifest(pair))
+    assert report.failed == [] and _state(broken) in report.written
+    assert [w["id"] for w in json.loads(_state(broken).read_text("utf-8"))["works"]] == ["broken"]
+
+
+# ── a project folder that cannot be read ─────────────────────────────────────
+
+
+def _root_a_file(root: Path) -> None:
+    shutil.rmtree(root)
+    root.write_text("not a folder\n", "utf-8")
+
+
+def _root_a_dangling_link(root: Path) -> None:
+    shutil.rmtree(root)
+    root.symlink_to(root.parent / "nowhere")
+
+
+def _root_unreadable(root: Path) -> None:
+    root.chmod(0)
+
+
+def _root_not_enterable(root: Path) -> None:
+    root.chmod(0o400)  # listable, but no folder inside it can be entered
+
+
+ROOT_BREAKS: dict[str, tuple[Break, str]] = {
+    "a-file": (_root_a_file, "unusable-root: broken (not a folder)"),
+    "a-dangling-link": (_root_a_dangling_link, "missing-root: broken"),
+    "unreadable": (_root_unreadable, "unusable-root: broken ("),
+    "not-enterable": (_root_not_enterable, "unusable-root: broken (permission denied)"),
+}
+
+
+@pytest.fixture(params=list(ROOT_BREAKS))
+def broken_root(request: pytest.FixtureRequest, pair: Path) -> Iterator[tuple[Path, str]]:
+    brk, flag = ROOT_BREAKS[request.param]
+    root = pair.parent / "broken"
+    if request.param in {"unreadable", "not-enterable"} and os.geteuid() == 0:
+        pytest.skip("a superuser reads every folder")
+    brk(root)
+    try:
+        yield pair, flag
+    finally:
+        if root.is_dir() and not root.is_symlink():
+            root.chmod(0o755)
+
+
+def test_an_unusable_project_folder_is_reported_and_the_rest_are_read(
+    broken_root: tuple[Path, str],
+) -> None:
+    pair, flag = broken_root
+    manifest = load_manifest(pair)
+    healthy = pair.parent / "healthy" / ".keisaku.json"
+    healthy.unlink()
+    report = refresh_all(manifest)
+    assert report.written == [healthy]
+    assert all("broken" in str(failed) for failed, _ in report.failed)
+    _every_read_carries_on(pair)
+    for agg in (compose(manifest), compose_live(manifest), compose_status(manifest)):
+        assert any(item.startswith(flag) for item in agg.drift.missing), agg.drift.missing
+        assert "broken" not in {record.id for record in agg.records}
+    # A focused read that names the broken project reads the rest.
+    focused = compose_focused(manifest, "broken")
+    assert "healthy" in {record.id for record in focused.records}
+    assert any(item.startswith(flag) for item in focused.drift.missing)
+
+
+def test_an_unusable_project_folder_does_not_stop_the_faces(
+    broken_root: tuple[Path, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pair, _ = broken_root
+    runner = CliRunner()
+    for args in (["status"], ["refresh"], ["aggregate"]):
+        result = runner.invoke(app, [*args, "--manifest", str(pair)])
+        assert result.exit_code == 0, result.output
+    out = projections_dir(pair)
+    assert run_once(pair, out, None, 5.0, refresh=True)
+    assert [row["id"] for row in json.loads((out / "status.json").read_text())["works"]] == [
+        "healthy"
+    ]
+    monkeypatch.setattr(mcp_server, "_manifest_override", pair)
+
+    async def call(tool: str, args: dict[str, Any]) -> None:
+        async with create_connected_server_and_client_session(mcp_server.server) as session:
+            result = await session.call_tool(tool, args)
+            assert not result.isError, result.content
+
+    anyio.run(call, "overview", {})
+    anyio.run(call, "work_state", {"work_id": "healthy"})
+    dashboard = client(pair)
+    for page in ("/", "/desk", "/families", "/work/healthy"):
+        assert dashboard.get(page).status_code == 200, page
+    # The broken registration can still be found and removed by its id.
+    assert "broken" in dashboard.get("/desk").text
+    assert dashboard.get("/work/broken/stop-tracking").status_code == 200

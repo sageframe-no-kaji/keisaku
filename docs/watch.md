@@ -29,7 +29,7 @@ It finds the manifest the way every command does: `--manifest`, then `KEISAKU_MA
 
 The hot sources are, for each project in the manifest, its state-summary file and its `.keisaku.json`, and the manifest itself. The state-summary file is found the way the closeout ingest finds it: the project folder joined with `contract_path` when the entry declares one, else the first `ho-process-private/kamae-6-*-state-memory.md`, else the first `ho-process/kamae-6-*-state-memory.md` (`docs/state-summary-contract.md`). A read-only project's `.keisaku.json` is not a hot source: keisaku ignores any state file in a read-only folder, so a change to one changes nothing.
 
-Both event backends watch folders, not files, and a project may have no Kamae 6 yet, so the watch set is a set of **folders, watched without recursion**: each project's folder, and the folder that holds or will hold its state-summary file (the declared file's folder, else `ho-process-private/` and `ho-process/`). When that folder does not exist, its nearest existing ancestor stands in (the project folder, for a project with no `ho-process/` yet). When the project folder itself does not exist, the project is skipped and logged once: `watch: root missing <path>`. The manifest's folder is watched too. A folder shared by two projects is watched once.
+Both event backends watch folders, not files, and a project may have no Kamae 6 yet, so the watch set is a set of **folders, watched without recursion**: each project's folder, and the folder that holds or will hold its state-summary file (the declared file's folder, else `ho-process-private/` and `ho-process/`). When that folder does not exist, its nearest existing ancestor stands in (the project folder, for a project with no `ho-process/` yet). When the project folder itself does not exist, or is not a folder keisaku can read, the project is skipped and logged once: `watch: root missing <path>`. The manifest's folder is watched too. A folder shared by two projects is watched once.
 
 An event counts only when its path is:
 
@@ -94,7 +94,7 @@ It exists because the git-derived facts (`last_updated`, `created`) otherwise st
 
 **Never on a machine without `.git`.** Against a synced copy with no git history, the derivation finds no repository and returns no git facts, and the refresh would have nothing true to write. Leave the flag off there; the watch then reads the state files the copy carries.
 
-A refresh failure in one project (a `.keisaku.json` that cannot be read as a state file, or a record in it that does not validate) is logged at error with its path (`watch: refresh failed for <path> (left as it was)`) and the rest refresh. The projections still emit, and the drift report names the unreadable file.
+A refresh failure in one project (a `.keisaku.json` that is not exactly a state file's envelope, a record in it that does not validate or carries a key keisaku does not know, or a project path that is not a folder keisaku can read) is logged at error with its path (`watch: refresh failed for <path> (left as it was)`) and the rest refresh. The projections still emit, and the drift report names the unreadable file.
 
 ## `--once` and exit codes
 

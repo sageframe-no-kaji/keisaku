@@ -30,6 +30,7 @@ from keisaku.ingest.closeout import is_blocked, load_state_block
 from keisaku.manifest import (
     MANIFEST_ENV,
     MANIFEST_FILENAME,
+    MISSING,
     KeisakuManifest,
     ProjectEntry,
     load_manifest,
@@ -219,7 +220,7 @@ def _echo_report(report: RefreshReport, entries: Sequence[ProjectEntry], elapsed
     missing = [
         entry.root()
         for entry in entries
-        if entry.root() not in report.read_only and not entry.root().is_dir()
+        if entry.root() not in report.read_only and entry.root_problem() == MISSING
     ]
     for root in missing:
         typer.echo(f"! skipped {root}: no such folder")

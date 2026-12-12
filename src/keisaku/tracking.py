@@ -50,10 +50,10 @@ def stop_target(manifest: KeisakuManifest, work_id: str) -> Registration:
     matches: list[Registration] = []
     records: list[WorkRecord] = []
     for index, entry in enumerate(manifest.projects):
-        if not entry.root().exists():
-            # A folder that is gone has no records to read; its registration
-            # answers to the id it was registered under, so it can still be
-            # removed.
+        if entry.root_problem() is not None:
+            # A folder that is gone, or cannot be read, has no records to
+            # read; its registration answers to the id it was registered
+            # under, so it can still be removed.
             if entry.registered_id() == work_id:
                 matches.append(Registration(str(entry.path), index))
             continue

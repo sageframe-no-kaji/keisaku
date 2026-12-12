@@ -43,6 +43,7 @@ from keisaku.ingest.closeout import is_blocked, load_state_block
 from keisaku.levels import classify, companion_parent, records_by_id
 from keisaku.manifest import (
     FAMILY_TARGET,
+    MISSING,
     DoorEntry,
     FamilyEntry,
     KeisakuManifest,
@@ -192,6 +193,21 @@ def stamp_entry(entry: ProjectEntry, record: WorkRecord) -> WorkRecord:
     return record
 
 
+def usable_root(entry: ProjectEntry, drift: DriftReport) -> bool:
+    """Whether an entry's folder can be read. When it cannot, the drift
+    report says so and the entry has no records: `missing-root` for a
+    folder that is gone, `unusable-root` with the reason for one that is
+    not a folder or cannot be read. Every reader asks this before it reads
+    or derives anything from the folder, so one broken folder never stops
+    the others."""
+    problem = entry.root_problem()
+    if problem == MISSING:
+        drift.missing.append(f"missing-root: {entry.path}")
+    elif problem is not None:
+        drift.missing.append(f"unusable-root: {entry.path} ({problem})")
+    return problem is None
+
+
 def load_entry_records(entry: ProjectEntry, drift: DriftReport) -> list[tuple[WorkRecord, str]]:
     """One entry's persisted records, each paired with its origin. A
     read-only entry's one record is derived fresh instead.
@@ -200,10 +216,9 @@ def load_entry_records(entry: ProjectEntry, drift: DriftReport) -> list[tuple[Wo
     disk read for a fresh derivation without duplicating the drift flags.
     """
     records: list[tuple[WorkRecord, str]] = []
-    root = entry.root()
-    if not root.exists():
-        drift.missing.append(f"missing-root: {entry.path}")
+    if not usable_root(entry, drift):
         return records
+    root = entry.root()
     if entry.read_only:
         return [(stamp_entry(entry, derive_entry_record(entry)), RepoOrigin(entry))]
     path = state_file_path(root)

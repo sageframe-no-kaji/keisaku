@@ -20,8 +20,10 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
+
 from keisaku.ingest.closeout import is_closeout_issue
-from keisaku.models import NOT_PERSISTED, WorkRecord, dump_record
+from keisaku.models import NOT_PERSISTED, WorkRecord, dump_record, field_key
 
 STATE_FILENAME = ".keisaku.json"
 
@@ -53,10 +55,11 @@ def state_edit(path: Path) -> Iterator[None]:
 
 class StateFileError(ValueError):
     """A state file that exists but cannot be read as an envelope: it cannot
-    be opened or decoded, is not JSON, or is JSON of another shape. `reason`
-    says which, in a few words for the drift report. Nothing that reads a
-    state file ever rewrites one that raised this: the file is someone's
-    judgments, kept as it is for recovery."""
+    be opened or decoded, is not JSON, or is JSON of another shape; or, for
+    a writer, one holding a record that keisaku would have to change in
+    order to rewrite it. `reason` says which, in a few words for the drift
+    report. Nothing ever rewrites a file that raised this: the file is
+    someone's judgments, kept as it is for recovery."""
 
     def __init__(self, path: Path, reason: str) -> None:
         super().__init__(f"unreadable state file {path}: {reason}")
@@ -69,8 +72,13 @@ def read_state_file(path: Path) -> dict[str, Any] | None:
     Returns the raw dict (not a model) because the merge lifts editorial
     fields off it verbatim: it must see what is actually on disk, hand edits
     included. The envelope's shape is checked here, at the boundary: an
-    object whose `works`, when present, is a list. The records in it are
-    not, so a reader can keep the valid ones beside an invalid one. Raises
+    object holding a `works` list and, optionally, this envelope's version
+    number under `keisaku`, and nothing else, which is exactly what the
+    writer writes. Anything else (no `works`, another key beside it, another
+    version) may hold someone's judgments in a shape keisaku does not know,
+    so it is not read as an envelope at all. The records in `works` are not
+    checked here, so a reader can keep the valid ones beside an invalid one
+    (`read_state_for_rewrite` checks them for a writer). Raises
     StateFileError for a file that is not such an envelope.
     """
     if not path.exists():
@@ -85,9 +93,56 @@ def read_state_file(path: Path) -> dict[str, Any] | None:
         raise StateFileError(path, exc.msg) from exc
     if not isinstance(data, dict):
         raise StateFileError(path, "not a JSON object")
-    if not isinstance(data.get("works", []), list):
+    if "works" not in data:
+        raise StateFileError(path, "no works list")
+    if not isinstance(data["works"], list):
         raise StateFileError(path, "works is not a list")
+    version = data.get("keisaku", STATE_FILE_VERSION)
+    if type(version) is not int or version != STATE_FILE_VERSION:
+        raise StateFileError(path, f"envelope version {version!r}, not {STATE_FILE_VERSION}")
+    if unknown := sorted(set(data) - {"keisaku", "works"}):
+        raise StateFileError(path, f"unknown envelope key {', '.join(map(repr, unknown))}")
     return data
+
+
+# Every key a record may carry: each field's name and its key in the file.
+_RECORD_KEYS = frozenset(WorkRecord.model_fields) | frozenset(
+    field_key(name) for name in WorkRecord.model_fields
+)
+
+
+def _rewrite_problem(work: Any) -> str | None:
+    """Why rewriting a raw record would lose or change part of it, or None:
+    it is not a record, it does not validate (a value of the wrong type or
+    shape at any level, an incomplete `_keisaku`), or it carries a key the
+    record does not declare, which the rewrite would drop."""
+    if not isinstance(work, dict):
+        return f"an entry is not a record: {work!r:.40}"
+    name = work.get("id", "?")
+    if unknown := sorted(set(work) - _RECORD_KEYS):
+        return f"record {name!r} has a key keisaku does not know: {', '.join(map(repr, unknown))}"
+    try:
+        WorkRecord.model_validate(work)
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        where = ".".join(str(part) for part in first["loc"])
+        return f"record {name!r} is not valid at {where}: {first['msg']}"
+    return None
+
+
+def read_state_for_rewrite(path: Path) -> dict[str, Any] | None:
+    """`read_state_file` for a writer that will replace the file: also
+    checks every record in it is one keisaku can carry through a rewrite
+    unchanged (`_rewrite_problem`). A file that is not is someone's
+    judgments in a shape keisaku cannot read whole, so it raises
+    StateFileError and the writer leaves it as it is. A reader that only
+    reads uses `read_state_file`, which keeps the valid records beside an
+    invalid one."""
+    envelope = read_state_file(path)
+    for work in (envelope or {}).get("works") or []:
+        if (problem := _rewrite_problem(work)) is not None:
+            raise StateFileError(path, problem)
+    return envelope
 
 
 def read_works(envelope: dict[str, Any] | None) -> list[dict[str, Any]]:

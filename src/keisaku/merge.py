@@ -40,10 +40,18 @@ from keisaku.models import (
 
 
 def _prior_derived_defaults(prior: dict[str, Any]) -> dict[str, Any]:
-    provenance = prior.get("_keisaku") or {}
+    """A prior record's recorded defaults: empty when it records none (no
+    `_keisaku`, or none there); ValueError when either is there but not a
+    mapping, an empty list included, which is a wrong type and not an
+    absence."""
+    provenance = prior.get("_keisaku")
+    if provenance is None:
+        return {}
     if not isinstance(provenance, dict):
         raise ValueError(f"record {prior.get('id', '?')!r}: _keisaku is not a mapping")
-    defaults = provenance.get("derived_defaults") or {}
+    defaults = provenance.get("derived_defaults")
+    if defaults is None:
+        return {}
     if not isinstance(defaults, dict):
         raise ValueError(f"record {prior.get('id', '?')!r}: derived_defaults is not a mapping")
     return defaults

@@ -121,7 +121,7 @@ def entry_members(
     """
     persisted = (load_overlaid_records if live else load_entry_records)(entry, drift)
     root = entry.root()
-    if persisted or not root.exists():
+    if persisted or entry.root_problem() is not None:
         return persisted
     row: WorkRecord = _pending_row(entry)
     if live:
@@ -145,13 +145,13 @@ def cold_members(manifest: KeisakuManifest) -> list[WorkRecord]:
 
 def pending_registration(manifest: KeisakuManifest, work_id: str) -> PendingRecord | None:
     """The pending row for a registered project with no readable record, by
-    id. An entry with a declared `id` whose folder has gone still answers,
-    so an editor link to it keeps resolving while the missing folder is a
-    drift flag."""
+    id. An entry with a declared `id` whose folder has gone, or cannot be
+    read, still answers, so an editor link to it keeps resolving while the
+    folder is a drift flag."""
     for entry in manifest.projects:
         if entry.registered_id() != work_id:
             continue
-        if entry.id is not None and not entry.root().exists():
+        if entry.id is not None and entry.root_problem() is not None:
             return _pending_row(entry)
         for record, _ in entry_members(entry, DriftReport(), live=False):
             if isinstance(record, PendingRecord):

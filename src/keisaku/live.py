@@ -32,6 +32,7 @@ from keisaku.aggregate import (
     load_entry_records,
     load_overlaid_records,
     stamp_entry,
+    usable_root,
     valid_works,
 )
 from keisaku.ingest.closeout import load_state_block
@@ -52,10 +53,9 @@ def live_entry_records(entry: ProjectEntry, drift: DriftReport) -> list[tuple[Wo
 
     These records carry a derived headline and are for reading only.
     """
-    root = entry.root()
-    if not root.exists():
-        drift.missing.append(f"missing-root: {entry.path}")
+    if not usable_root(entry, drift):
         return []
+    root = entry.root()
     derived = derive_entry_record(entry)
     records = [derived]
     if not entry.read_only:

@@ -15,7 +15,7 @@ The file carries the hot layer: `next`, `holdup`, `headline`, and the last layer
 
 ## Membership
 
-Every project the manifest names, in manifest order. Visibility is ignored: private is a verdict about the feed, not about whether a project exists. A companion keeps its own row. A project whose folder is missing has no row; the drift report flags `missing-root`.
+Every project the manifest names, in manifest order. Visibility is ignored: private is a verdict about the feed, not about whether a project exists. A companion keeps its own row. A project whose folder is missing has no row; the drift report flags `missing-root`. Nor has one whose path is not a folder (a file stands there) or names a folder keisaku cannot read; the drift report flags `unusable-root` with the reason, and the other projects are read as usual.
 
 ## Feed: hot live, cold persisted
 

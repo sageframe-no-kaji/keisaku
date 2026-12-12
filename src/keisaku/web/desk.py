@@ -187,12 +187,12 @@ def counts(manifest: KeisakuManifest) -> dict[str, int]:
 
 
 def missing_folders(manifest: KeisakuManifest) -> list[tuple[str, str]]:
-    """Every registered project whose folder no longer exists: its path as
-    written and its registered id."""
+    """Every registered project whose folder no longer exists, or cannot be
+    read: its path as written and its registered id."""
     return [
         (str(entry.path), entry.registered_id())
         for entry in manifest.projects
-        if not entry.root().exists()
+        if entry.root_problem() is not None
     ]
 
 
