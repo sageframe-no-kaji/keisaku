@@ -23,7 +23,13 @@ from typing import Any
 from pydantic import ValidationError
 
 from keisaku.ingest.closeout import is_closeout_issue
-from keisaku.models import NOT_PERSISTED, WorkRecord, dump_record, field_key
+from keisaku.models import (
+    NOT_PERSISTED,
+    WorkRecord,
+    dump_record,
+    field_key,
+    is_empty_declaration,
+)
 
 STATE_FILENAME = ".keisaku.json"
 
@@ -105,28 +111,105 @@ def read_state_file(path: Path) -> dict[str, Any] | None:
     return data
 
 
-# Every key a record may carry: each field's name and its key in the file.
-_RECORD_KEYS = frozenset(WorkRecord.model_fields) | frozenset(
-    field_key(name) for name in WorkRecord.model_fields
-)
+def _same_scalar(given: Any, kept: Any) -> bool:
+    """Whether a value read from a file comes out of the model as the same
+    JSON value. A whole number written as `4.0` is the number 4; text is
+    not a number, and true is not 1."""
+    numbers = (int, float)
+    if isinstance(given, bool) or isinstance(kept, bool):
+        return type(given) is type(kept) and given == kept
+    if isinstance(given, numbers) and isinstance(kept, numbers):
+        return bool(given == kept)
+    return type(given) is type(kept) and given == kept
+
+
+def _not_kept(given: Any, kept: Any, where: str) -> tuple[list[str], list[str]]:
+    """Compare a value as written in a file with the same value read into
+    the model and dumped again. Returns the paths of keys the dump does not
+    carry, and of values it carries in another form. A key written as null
+    is the same as one left out; a key the dump adds (a default the model
+    fills in) loses nothing."""
+    if isinstance(given, dict):
+        if not isinstance(kept, dict):
+            return [], [where]
+        dropped: list[str] = []
+        changed: list[str] = []
+        for key, value in given.items():
+            path = f"{where}.{key}" if where else str(key)
+            if value is None:
+                continue
+            if key not in kept:
+                dropped.append(path)
+                continue
+            more_dropped, more_changed = _not_kept(value, kept[key], path)
+            dropped += more_dropped
+            changed += more_changed
+        return dropped, changed
+    if isinstance(given, list):
+        if not isinstance(kept, list) or len(given) != len(kept):
+            return [], [where]
+        dropped, changed = [], []
+        for index, (value, out) in enumerate(zip(given, kept, strict=True)):
+            more_dropped, more_changed = _not_kept(value, out, f"{where}[{index}]")
+            dropped += more_dropped
+            changed += more_changed
+        return dropped, changed
+    return ([], []) if _same_scalar(given, kept) else ([], [where])
+
+
+def _as_written(work: dict[str, Any]) -> dict[str, Any]:
+    """A raw record with the forms the file may use for the same content
+    made plain: a top-level null or empty list or mapping is a judgment not
+    made, and `provenance` is another name for `_keisaku`."""
+    plain = {k: v for k, v in work.items() if not (v is None or is_empty_declaration(v))}
+    alias = field_key("provenance")
+    if "provenance" in plain and alias not in plain:
+        plain[alias] = plain.pop("provenance")
+    return plain
+
+
+def lost_in_rewrite(work: dict[str, Any], record: WorkRecord) -> tuple[list[str], list[str]]:
+    """What reading `work` into `record` lost: the paths of keys the model
+    does not carry, at any depth, and of values it carries in another
+    form. Every field is compared, the never-persisted ones included, so a
+    key the model does not know is found wherever it is; a mapping the
+    record keeps open (`extra`, the provenance's `sources` and
+    `derived_defaults`) is carried as written and loses nothing."""
+    kept = record.model_dump(mode="json", by_alias=True, exclude_none=True)
+    return _not_kept(_as_written(work), kept, "")
+
+
+def _paths(paths: list[str]) -> str:
+    return ", ".join(map(repr, paths))
 
 
 def rewrite_problem(work: Any) -> str | None:
     """Why rewriting a raw record would lose or change part of it, or None:
     it is not a record, it does not validate (a value of the wrong type or
-    shape at any level, an incomplete `_keisaku`), or it carries a key the
-    record does not declare, which the rewrite would drop."""
+    shape at any level, an incomplete `_keisaku`), or reading it into the
+    record and writing it out again would not reproduce it
+    (`lost_in_rewrite`): a key the record does not declare, at any depth,
+    or a value the model would store in another form.
+
+    What a rewrite then does by design is not a loss: it leaves out the
+    fields that are never persisted (`models.NOT_PERSISTED`, `state`
+    among them) and the state-summary contract's flags, and it fills in a
+    default the model gives (an edge's `edge_class`, a `documents` edge's
+    strength)."""
     if not isinstance(work, dict):
         return f"an entry is not a record: {work!r:.40}"
     name = work.get("id", "?")
-    if unknown := sorted(set(work) - _RECORD_KEYS):
-        return f"record {name!r} has a key keisaku does not know: {', '.join(map(repr, unknown))}"
     try:
-        WorkRecord.model_validate(work)
+        record = WorkRecord.model_validate(work)
     except ValidationError as exc:
         first = exc.errors()[0]
         where = ".".join(str(part) for part in first["loc"])
         return f"record {name!r} is not valid at {where}: {first['msg']}"
+    dropped, changed = lost_in_rewrite(work, record)
+    if dropped:
+        return f"record {name!r} has a key keisaku does not know: {_paths(sorted(dropped))}"
+    if changed:
+        return f"record {name!r} has a value keisaku would write in another form: {_paths(changed)}"
     return None
 
 

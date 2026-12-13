@@ -37,6 +37,7 @@ from keisaku.models import (
 )
 from keisaku.refresh import derive_entry_record
 from keisaku.statefile import (
+    lost_in_rewrite,
     read_state_for_rewrite,
     read_works,
     state_edit,
@@ -205,8 +206,18 @@ def _update_fields(
                 _record_default(target, field, target[key])
             else:
                 target.pop(key, None)
+        fields = ", ".join(map(repr, updates))
         try:
             records = [WorkRecord.model_validate(work) for work in works]
         except ValidationError as exc:
-            raise ValueError(f"invalid value for {', '.join(map(repr, updates))}: {exc}") from exc
+            raise ValueError(f"invalid value for {fields}: {exc}") from exc
+        # The model ignores a key it does not declare inside a link, an
+        # image or an edge, so a value carrying one would be written
+        # without it. The rest of the file passed the same check on reading.
+        dropped, _ = lost_in_rewrite(target, records[works.index(target)])
+        if dropped:
+            raise ValueError(
+                f"invalid value for {fields}: keisaku does not know the key "
+                f"{', '.join(map(repr, dropped))}, so it would not keep it"
+            )
         write_state_file(path, records)

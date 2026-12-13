@@ -244,7 +244,8 @@ def valid_works(
     one that does not is flagged under `label` and left out, so one bad
     record never hides its valid siblings."""
     valid: list[tuple[dict[str, Any], WorkRecord]] = []
-    for raw in read_works(envelope):
+    written: list[Any] = (envelope or {}).get("works") or []
+    for raw, as_written in zip(read_works(envelope), written, strict=True):
         try:
             valid.append((raw, WorkRecord.model_validate(raw)))
         except ValidationError:
@@ -252,9 +253,11 @@ def valid_works(
             drift.missing.append(f"unreadable-state-file: {label} (invalid record {name})")
             continue
         # A record that validates can still carry keys keisaku does not
-        # know, which a rewrite would drop, so a refresh leaves the whole
-        # file as it is. It is read, and the drift report says it is stuck.
-        if (problem := rewrite_problem(raw)) is not None:
+        # know, at any depth, or values it would write in another form, so
+        # a refresh leaves the whole file as it is. It is read, and the
+        # drift report says it is stuck. The check reads the record as
+        # written, a hand-planted `state` included.
+        if (problem := rewrite_problem(as_written)) is not None:
             drift.missing.append(f"unrefreshable-state-file: {label} ({problem})")
     return valid
 
