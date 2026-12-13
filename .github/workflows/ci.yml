@@ -1,0 +1,52 @@
+# The verification stack on every push and pull request: the same four
+# steps the pre-commit hook runs, in the same order, on the oldest and the
+# newest supported Python. It reads no secrets and publishes nothing.
+#
+# The actions are pinned to their major version tags, not to commit SHAs:
+# no SHA for them could be checked against a trusted copy when this file was
+# written. Pinning each to the full SHA of its release, with the version in
+# a comment, is the stronger form.
+
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: ${{ matrix.os }}, Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ["3.11", "3.14"]
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.8.24"
+
+      - name: Install
+        run: uv sync --locked --all-extras
+
+      - name: Format
+        run: uv run ruff format --check .
+
+      - name: Lint
+        run: uv run ruff check .
+
+      - name: Types
+        run: uv run mypy
+
+      - name: Tests
+        run: uv run pytest

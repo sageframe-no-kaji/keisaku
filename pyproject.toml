@@ -1,7 +1,9 @@
 # keisaku — pyproject.toml
 
 [build-system]
-requires = ["hatchling"]
+# 1.27 is the first hatchling to read a licence expression and
+# `license-files` (PEP 639).
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
@@ -10,9 +12,39 @@ version = "0.1.0"
 description = "The Ho System dashboard: reads the documents a Ho project already keeps, derives where each project stands, and serves one picture"
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "MIT" }
+license = "MIT"
+# The project's licence, and the notice of the script library the dashboard
+# ships (htmx, Zero-Clause BSD).
+license-files = ["LICENSE", "src/keisaku/web/static/htmx-LICENSE.txt"]
 authors = [
     { name = "Andrew Todd Marcus", email = "tyro@sageframe.net" },
+]
+keywords = [
+    "ho-system",
+    "project-status",
+    "dashboard",
+    "state-summary",
+    "mcp",
+    "portfolio",
+]
+# The Python versions listed are the ones the full test suite has passed on.
+# POSIX only: the watch runs its command through /bin/sh, and the dashboard
+# opens documents with the macOS or Linux opener.
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Environment :: Web Environment",
+    "Framework :: FastAPI",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development",
 ]
 dependencies = [
     "jinja2>=3.1",
@@ -38,6 +70,14 @@ watch = [
     "loguru>=0.7",
     "watchdog>=4",
 ]
+
+[project.urls]
+Homepage = "https://github.com/sageframe-no-kaji/keisaku"
+Source = "https://github.com/sageframe-no-kaji/keisaku"
+Documentation = "https://github.com/sageframe-no-kaji/keisaku/tree/main/docs"
+Issues = "https://github.com/sageframe-no-kaji/keisaku/issues"
+Changelog = "https://github.com/sageframe-no-kaji/keisaku/blob/main/CHANGELOG.md"
+"Ho System" = "https://github.com/sageframe-no-kaji/ho-system"
 
 # CLI entry point:
 [project.scripts]

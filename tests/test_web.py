@@ -16,6 +16,9 @@ from keisaku.web import HTMX, create_app, mentions
 from keisaku.web.common import editor_hosts, parse_value, short_error, trusted_authority
 
 HTMX_SHA256 = "e209dda5c8235479f3166defc7750e1dbcd5a5c1808b7792fc2e6733768fb447"
+# The htmx.org 2.0.4 package's own LICENSE file, byte for byte, as the notice
+# beside the library quotes it from its first line to the end.
+HTMX_LICENSE_SHA256 = "d3d2456f76414f2456104660ebd65aff1c04cd7966b942bdabd63f3cdb316a38"
 
 
 @pytest.fixture
@@ -175,8 +178,10 @@ def test_the_shell_carries_every_token_block(app_client: TestClient) -> None:
 def test_the_vendored_library_is_the_recorded_file() -> None:
     assert hashlib.sha256(HTMX.read_bytes()).hexdigest() == HTMX_SHA256
     assert b'version:"2.0.4"' in HTMX.read_bytes()
-    notice = (HTMX.parent / "htmx-LICENSE.txt").read_text(encoding="utf-8")
-    assert "htmx 2.0.4" in notice and "Zero-Clause BSD" in notice
+    notice = (HTMX.parent / "htmx-LICENSE.txt").read_bytes()
+    assert b"htmx 2.0.4" in notice
+    quoted = notice[notice.index(b"Zero-Clause BSD\n") :]
+    assert hashlib.sha256(quoted).hexdigest() == HTMX_LICENSE_SHA256
 
 
 def test_the_dashboard_serves_its_own_script_library(app_client: TestClient) -> None:

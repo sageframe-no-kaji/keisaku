@@ -170,7 +170,7 @@ Six tools: `overview`, `needs_me`, `work_state`, `graph`, `drift`, and `set_edit
 
 ## A public feed, if you want one
 
-`keisaku aggregate` writes `aggregate/public.json`: the public half of the record, shaped for a portfolio site to read. A project appears in it only when you have marked it public. Your next steps and holdups are never in it. Neither is any field declared private, any credential found in a harvested address, or any project you have not judged.
+`keisaku aggregate` writes `aggregate/public.json`: the public half of the record, shaped for a portfolio site to read. A project appears in it only when you have marked it public. Your next steps and holdups are never in it. Neither is any field declared private, or any credential found in a harvested address.
 
 The feed carries your vocabulary with it. Types, themes, sections, families, companions are optional levels of tagging. Their jobs are fixed. Their names are yours:
 
@@ -190,7 +190,7 @@ Every key, its type, and the promise about what never appears are in [docs/portf
 
 | Part | Job |
 |---|---|
-| The harvesters | Three deterministic readers: the repository, the state-summary block, the description. They parse. They never guess. |
+| The harvesters | Three deterministic readers: the repository, the state-summary block, the description. They parse and never guess. |
 | The record | One schema. Every field declares who may write it and who may read it. |
 | The manifest | `keisaku.yaml`, the one file kept by hand: which folders are projects. |
 | The aggregate | Composes the per-project records into three views. |
