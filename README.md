@@ -66,7 +66,7 @@ Then open <http://127.0.0.1:8730/>. `KEISAKU_NOW` pins the clock to the day the 
 Install it, with the dashboard and the watch:
 
 ```sh
-uv tool install "keisaku[server,watch] @ git+https://github.com/sageframe-no-kaji/keisaku"
+uv tool install --python ">=3.11" "keisaku[server,watch] @ git+https://github.com/sageframe-no-kaji/keisaku"
 ```
 
 Make a manifest and name your projects:
@@ -81,7 +81,7 @@ keisaku add ~/code/tillroll
 `add` tells you what it found in each folder:
 
 ```text
-Added trackfold (trackfold) to /home/you/keisaku/keisaku.yaml.
+Added trackfold (/home/you/code/trackfold) to /home/you/keisaku/keisaku.yaml.
 Found a README.md, a git repository, and a state-summary block (stage beta).
 ```
 
@@ -122,7 +122,7 @@ It reads, in each project you register:
 
 | File | For |
 |---|---|
-| `README.md` | the name |
+| `README.md` | the name, and its live and demo links |
 | git | the remote, the first and last commit dates |
 | `LICENSE`, the package manifest | license, stack, starting tags |
 | `metadata/description.md` | the descriptions ([contract](docs/description-contract.md)) |
