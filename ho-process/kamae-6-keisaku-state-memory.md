@@ -11,9 +11,9 @@ status: living
 The build's cross-session memory. Read first by every returning session. Hot and non-canonical: git, the ho documents, and the build record in Kamae 4 win on any disagreement.
 
 **STATE-SUMMARY**
-- **COMPLETED** — 2026-12-12. ho-05, the dashboard and the chain reader, at `e803ab0`. Review pass 2 returned seven open items; all repaired at `5bbd440`. 1507 tests, 99.79 percent coverage.
-- **NEXT** — ho-05.1, the demo workspace, the screenshot script, and the layout fixes.
-- **ACTION ITEMS / BLOCKS** — The ho-01 through ho-03 review cycle stopped at its two-pass ceiling without a Pass. The second round of repairs is unreviewed and is carried by finding ID into the whole-system review at ho-07. The owner may instead authorize a third pass.
+- **COMPLETED** — 2026-12-13. ho-05.1: the demo workspace, the screenshot script, nine images, and the layout fixes, at `7249e2f`. 1519 tests, 99.79 percent coverage. README and approach document drafted.
+- **NEXT** — ho-06, first run and the documents.
+- **ACTION ITEMS / BLOCKS** — `README.md` and `APPROACH.md` are drafts awaiting the owner's read. The ho-01 through ho-03 review cycle stopped at its ceiling without a Pass; its second repairs are carried by finding ID into the whole-system review at ho-07.
 - **PROJECT LIFECYCLE** — `dev`
 
 ## Sealed decisions
@@ -31,9 +31,13 @@ The build's cross-session memory. Read first by every returning session. Hot and
 - **Review repairs** — 2026-12-12. `58c2e1d..c2dccbe`, fourteen commits. 938 tests.
 - **ho-05** — 2026-12-12. Closed at `e803ab0`. 1226 tests, 99.76 percent coverage. Never opened in a browser by its builder; the orchestrating session did, and found layout defects: ho-05.1.
 - **Second review repairs** — 2026-12-12. `e803ab0..5bbd440`, ten commits. 1507 tests.
+- **ho-05.1** — 2026-12-13. Closed at `7249e2f`. 1519 tests, 7 slow browser tests excluded by default.
 
 ## Traps
 
+- `KEISAKU_NOW` pins every clock read. It exists for the demo and the screenshots.
+- The real-process watch test can leave a `keisaku.cli watch` process behind when it fails under load. Check for strays after a failed run.
+- The slow browser tests need `uv run --group screenshots pytest -m slow --no-cov`.
 - The suite takes over two minutes; the pre-commit hook runs all of it on every commit.
 - One function, `live.answering_entries`, decides which project an id names. Every id-addressed read and write goes through it.
 - A state file that is not exactly what keisaku writes is preserved and reported, never rewritten.

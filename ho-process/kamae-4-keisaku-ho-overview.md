@@ -103,3 +103,4 @@ Appended at each ho close.
 - **Review, ho-01 through ho-03 — 2026-12-12.** Pass 1 by a GPT-family reviewer at `350b40d`: Return, eleven must-fix findings and one documentation correction, two of them paths by which private text or credentials could reach the feed. All repaired at `c2dccbe`. Pass 2 dispatched.
 - **ho-05 close — 2026-12-12.** The dashboard, at `e803ab0`. 1226 tests. Reads are host-checked as well as writes; the script library ships in the package.
 - **Review, ho-01 through ho-03, pass 2 — 2026-12-12.** Return at `c2dccbe`: six findings resolved, six open in narrower form, one new. The cycle stopped at its ceiling. Second repairs at `5bbd440`, each with an invariant map, unreviewed and carried into ho-07's review.
+- **ho-05.1 close — 2026-12-13.** Demo workspace and layout, at `7249e2f`. Six invented Ho projects built deterministically; nine images captured from them by script, with width checks at phone and tablet sizes. 1519 tests.
