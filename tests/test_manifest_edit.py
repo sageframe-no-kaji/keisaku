@@ -36,6 +36,10 @@ projects:
   - path: /r/beta
   # ── group two ──
   - path: /r/gamma
+  - path: /r/d
+    id: delta
+  - path: /r/e
+    id: eps
 families:
   # the families block
   - id: first
@@ -62,7 +66,8 @@ version: 1   # the format
 # tail comment
 """
 
-PROJECTS = {"alpha", "beta", "gamma", "delta", "eps"}
+# A registration answering to `a`, for the hand-written families that name it.
+A_PROJECT = "projects:\n  - path: /r/a\n"
 
 # The example from the system design, verbatim.
 DESIGN_EXAMPLE = """\
@@ -177,7 +182,7 @@ def test_the_starters_examples_are_valid_when_uncommented(tmp_path: Path) -> Non
 
 def test_the_starter_loads_as_an_empty_manifest(tmp_path: Path) -> None:
     manifest = parse_manifest(me.FRESH_MANIFEST, tmp_path / "keisaku.yaml")
-    assert manifest == KeisakuManifest()
+    assert manifest.model_dump() == KeisakuManifest().model_dump()
 
 
 def test_add_project_to_a_fresh_manifest(tmp_path: Path) -> None:
@@ -199,10 +204,10 @@ def test_add_project_to_a_fresh_manifest(tmp_path: Path) -> None:
 
 
 def test_add_project_keeps_every_comment_and_lands_after_the_last_entry(manifest: Path) -> None:
-    me.add_project(manifest, "~/code/eps")
+    me.add_project(manifest, "~/code/zeta")
     text = manifest.read_text(encoding="utf-8")
     assert comments(text) == comments(FIXTURE)
-    assert "  - path: /r/gamma\n  - path: ~/code/eps\nfamilies:\n" in text
+    assert "  - path: /r/e\n    id: eps\n  - path: ~/code/zeta\nfamilies:\n" in text
 
 
 def test_add_project_seats_a_missing_projects_key(tmp_path: Path) -> None:
@@ -236,7 +241,7 @@ def test_add_project_refuses_a_registered_folder_or_id(manifest: Path, tmp_path:
 def test_add_project_validates_what_it_writes(manifest: Path) -> None:
     with pytest.raises(me.ManifestEditError, match="already in the manifest"):
         me.add_project(manifest, "/r/gamma")
-    me.add_project(manifest, "/r/eps", read_only=True)
+    me.add_project(manifest, "/r/zeta", read_only=True)
     assert load_manifest(manifest).projects[-1].read_only is True
 
 
@@ -333,10 +338,12 @@ def test_lead_is_set_inserted_after_closeness_and_must_be_a_member(manifest: Pat
 
 def test_a_lead_lands_after_the_name_when_there_is_no_closeness(tmp_path: Path) -> None:
     path = tmp_path / "keisaku.yaml"
-    path.write_text("families:\n  - id: f\n    name: F\n    members: [a]\n", encoding="utf-8")
+    path.write_text(
+        A_PROJECT + "families:\n  - id: f\n    name: F\n    members: [a]\n", encoding="utf-8"
+    )
     me.set_lead(path, "f", "a")
     assert path.read_text(encoding="utf-8") == (
-        "families:\n  - id: f\n    name: F\n    lead: a\n    members: [a]\n"
+        A_PROJECT + "families:\n  - id: f\n    name: F\n    lead: a\n    members: [a]\n"
     )
 
 
@@ -371,7 +378,7 @@ def test_a_lead_cannot_be_cleared_while_projects_are_attached(manifest: Path) ->
 
 
 def test_add_member_to_a_flow_list(manifest: Path) -> None:
-    me.add_member(manifest, "first", "eps", PROJECTS)
+    me.add_member(manifest, "first", "eps")
     assert family(manifest, "first").members == ["alpha", "eps"]
     text = manifest.read_text(encoding="utf-8")
     assert "members: [alpha, eps]" in text
@@ -379,28 +386,28 @@ def test_add_member_to_a_flow_list(manifest: Path) -> None:
 
 
 def test_add_member_to_a_block_list_and_to_an_empty_one(manifest: Path) -> None:
-    me.add_member(manifest, "second", "eps", PROJECTS)
+    me.add_member(manifest, "second", "eps")
     text = manifest.read_text(encoding="utf-8")
     assert "      - delta\n      - eps\n    # after delta\n" in text
     me.create_family(manifest, "fresh", "Fresh", "suite")
-    me.add_member(manifest, "fresh", "eps", PROJECTS)  # moves it out of second
+    me.add_member(manifest, "fresh", "eps")  # moves it out of second
     assert family(manifest, "second").members == ["gamma", "delta"]
     assert family(manifest, "fresh").members == ["eps"]
     assert comments(manifest.read_text(encoding="utf-8")) == comments(FIXTURE)
 
 
 def test_a_member_added_to_an_empty_flow_list_keeps_the_line_comment(manifest: Path) -> None:
-    me.add_member(manifest, "empty", "eps", PROJECTS)
+    me.add_member(manifest, "empty", "eps")
     text = manifest.read_text(encoding="utf-8")
     assert re.search(r"members: \[eps\] +# nobody yet\n# after families\n", text)
 
 
 def test_moving_a_project_takes_it_out_of_its_old_family(manifest: Path) -> None:
     # beta is attached in first; moving it leaves first with an empty attached.
-    me.add_member(manifest, "empty", "beta", PROJECTS)
+    me.add_member(manifest, "empty", "beta")
     assert family(manifest, "first").attached == []
     assert family(manifest, "empty").members == ["beta"]
-    me.add_member(manifest, "empty", "gamma", PROJECTS)
+    me.add_member(manifest, "empty", "gamma")
     assert family(manifest, "second").members == ["delta"]
     text = manifest.read_text(encoding="utf-8")
     assert comments(text) == without(comments(FIXTURE), "# gamma note")  # its line went
@@ -408,25 +415,25 @@ def test_moving_a_project_takes_it_out_of_its_old_family(manifest: Path) -> None
 
 def test_add_member_refusals(manifest: Path) -> None:
     with pytest.raises(me.ManifestEditError, match="'alpah' is not a project"):
-        me.add_member(manifest, "first", "alpah", PROJECTS)  # exact ids only, never fuzzy
+        me.add_member(manifest, "first", "alpah")  # exact ids only, never fuzzy
     with pytest.raises(me.ManifestEditError, match="alpha is already in first"):
-        me.add_member(manifest, "first", "alpha", PROJECTS)
+        me.add_member(manifest, "first", "alpha")
     with pytest.raises(me.ManifestEditError, match="alpha is the lead of first"):
-        me.add_member(manifest, "second", "alpha", PROJECTS)
+        me.add_member(manifest, "second", "alpha")
     with pytest.raises(me.ManifestEditError, match="no family 'ghost'"):
-        me.add_member(manifest, "ghost", "eps", PROJECTS)
+        me.add_member(manifest, "ghost", "eps")
     assert manifest.read_text(encoding="utf-8") == FIXTURE
 
 
 def test_add_member_seats_a_missing_members_key(tmp_path: Path) -> None:
     path = tmp_path / "keisaku.yaml"
     path.write_text(
-        "families:\n  - id: f\n    name: F\n    closeness: suite\n    # trailing f\n",
+        A_PROJECT + "families:\n  - id: f\n    name: F\n    closeness: suite\n    # trailing f\n",
         encoding="utf-8",
     )
-    me.add_member(path, "f", "a", {"a"})
+    me.add_member(path, "f", "a")
     assert path.read_text(encoding="utf-8") == (
-        "families:\n  - id: f\n    name: F\n    closeness: suite\n    members: [a]\n"
+        A_PROJECT + "families:\n  - id: f\n    name: F\n    closeness: suite\n    members: [a]\n"
         "    # trailing f\n"
     )
     me.set_lead(path, "f", "a")  # no lead key yet: lands after closeness
@@ -437,12 +444,13 @@ def test_a_lead_lands_at_the_end_when_closeness_is_last(tmp_path: Path) -> None:
     # A hand-written family whose members line sits above closeness.
     path = tmp_path / "keisaku.yaml"
     path.write_text(
-        "families:\n  - id: f\n    name: F\n    members: [a]\n    closeness: suite\n# after\n",
+        A_PROJECT
+        + "families:\n  - id: f\n    name: F\n    members: [a]\n    closeness: suite\n# after\n",
         encoding="utf-8",
     )
     me.set_lead(path, "f", "a")
     assert path.read_text(encoding="utf-8") == (
-        "families:\n  - id: f\n    name: F\n    members: [a]\n    closeness: suite\n"
+        A_PROJECT + "families:\n  - id: f\n    name: F\n    members: [a]\n    closeness: suite\n"
         "    lead: a\n# after\n"
     )
 

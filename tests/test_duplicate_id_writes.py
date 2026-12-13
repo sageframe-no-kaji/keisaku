@@ -6,6 +6,7 @@ cannot tell which home was meant. Every writer refuses before touching any
 file, and every file is byte-for-byte what it was.
 """
 
+import json
 from pathlib import Path
 
 import anyio
@@ -28,8 +29,10 @@ def _state_bytes(*roots: Path) -> list[bytes]:
 
 @pytest.fixture
 def colliding(tmp_path: Path) -> Path:
-    """Two refreshed projects, `first` then `second`, after `first` was
-    given the id `second` through the id override."""
+    """Two refreshed projects, `first` then `second`, after `first`'s state
+    file was given the id `second` by hand. The writers refuse to make such
+    a collision, so only a hand edit, or a registration added outside
+    keisaku, can."""
     for name in ("first", "second"):
         make_project(tmp_path, name)
     path = tmp_path / "keisaku.yaml"
@@ -41,7 +44,10 @@ def colliding(tmp_path: Path) -> Path:
     make_project(tmp_path, "site")
     manifest = load_manifest(path)
     refresh_all(manifest)
-    write_editorial(manifest, "first", "id", "second")
+    state = tmp_path / "first" / ".keisaku.json"
+    envelope = json.loads(state.read_text("utf-8"))
+    envelope["works"][0]["id"] = "second"
+    state.write_text(json.dumps(envelope, indent=2) + "\n", "utf-8")
     return path
 
 

@@ -20,13 +20,16 @@ from a feed. A feed's records carry the live overlay's derived headline, and
 persisting one would save that headline as if it were authored.
 """
 
+from collections.abc import Callable
+from contextlib import nullcontext
+from pathlib import Path
 from typing import Any
 
 from pydantic import ValidationError
 
 from keisaku import clock
-from keisaku.live import home_entry
-from keisaku.manifest import KeisakuManifest, ProjectEntry, check_tag_ids
+from keisaku.live import answering_entries, home_entry
+from keisaku.manifest import KeisakuManifest, ProjectEntry, check_tag_ids, load_manifest
 from keisaku.models import (
     SPEC_VERSION,
     Ownership,
@@ -50,17 +53,23 @@ TAG_FIELDS = ("types", "themes")
 
 _UNSET: Any = object()
 
+# What `write_tags` takes for an axis to leave as it is.
+UNCHANGED: Any = _UNSET
+
 
 def _withdrawn(value: Any) -> bool:
     return value is None or is_empty_declaration(value)
 
 
-def _home(manifest: KeisakuManifest, work_id: str) -> ProjectEntry:
-    """The writable manifest entry whose state file carries `work_id`."""
-    entry = home_entry(manifest, work_id)
+def _home(manifest: KeisakuManifest, work_id: str, root: Path | None) -> ProjectEntry:
+    """The writable manifest entry whose state file carries `work_id`
+    (`live.home_entry`), narrowed to the registration at `root` when the
+    caller names the folder too."""
+    entry = home_entry(manifest, work_id, root)
     if entry is None:
+        where = f" in {root}" if root is not None else ""
         raise ValueError(
-            f"no state file carries {work_id!r} — if it is a manifest project, "
+            f"no state file{where} carries {work_id!r} — if it is a manifest project, "
             "refresh it first; the overview lists every project"
         )
     if entry.read_only:
@@ -84,17 +93,26 @@ def _inherits_from_parent(entry: ProjectEntry) -> bool:
     return entry.companion_of is not None and entry.companion_family() is None
 
 
-def write_editorial(manifest: KeisakuManifest, work_id: str, field: str, value: Any = None) -> None:
-    """Write one judgment into `work_id`'s state file.
+def write_editorial(
+    manifest: KeisakuManifest,
+    work_id: str,
+    field: str,
+    value: Any = None,
+    *,
+    root: Path | None = None,
+) -> str:
+    """Write one judgment into `work_id`'s state file, and return the id
+    the record carries afterwards (another one after a write to `id`).
 
     Raises ValueError on an unknown field, a derived field, a project with no
-    state file, a read-only project, a value the manifest's rules refuse, or
-    a value the record model rejects. A None or empty value withdraws the
-    judgment.
+    state file, a read-only project, an id more than one project answers to,
+    a value the manifest's rules refuse, or a value the record model
+    rejects. A None or empty value withdraws the judgment. `root`, a
+    project folder, picks the registration at that folder among the ones
+    that answer to the id.
     """
     if field in TAG_FIELDS:
-        write_tags(manifest, work_id, **{field: value})
-        return
+        return write_tags(manifest, work_id, root=root, **{field: value})
 
     ownership = ownership_map()
     if field not in ownership:
@@ -106,43 +124,78 @@ def write_editorial(manifest: KeisakuManifest, work_id: str, field: str, value: 
             "overwritten by design; editorial and override fields accept writes"
         )
 
-    entry = _home(manifest, work_id)
-    if not _withdrawn(value):
-        if field == "visibility" and entry.companion_of is not None:
-            raise ValueError(
-                f"{work_id} is a companion of {entry.companion_of} — companions never "
-                "appear in the feed by themselves, so visibility is not a judgment to make here"
-            )
-        if field == "door" and _inherits_from_parent(entry):
-            raise ValueError(f"{work_id} inherits its door from {entry.companion_of}")
-    if field in {"door", "featured"}:
-        _check_door_field(manifest, field, value)
-    _update_fields(manifest, entry, work_id, {field: value})
+    def judged(current: KeisakuManifest, entry: ProjectEntry) -> dict[str, Any]:
+        if not _withdrawn(value):
+            if field == "visibility" and entry.companion_of is not None:
+                raise ValueError(
+                    f"{work_id} is a companion of {entry.companion_of} — companions never "
+                    "appear in the feed by themselves, so visibility is not a judgment to make here"
+                )
+            if field == "door" and _inherits_from_parent(entry):
+                raise ValueError(f"{work_id} inherits its door from {entry.companion_of}")
+        if field in {"door", "featured"}:
+            _check_door_field(current, field, value)
+        return {field: value}
+
+    return _write(manifest, work_id, root, judged)
 
 
 def write_tags(
-    manifest: KeisakuManifest, work_id: str, *, types: Any = _UNSET, themes: Any = _UNSET
-) -> None:
-    """Judge a project's types, themes, or both, in one write. Each list
-    holds at most three distinct ids, checked against the manifest's
-    vocabulary when it declares one. None or an empty list withdraws the
-    judgment."""
-    updates: dict[str, list[str] | None] = {}
-    for field, value, vocabulary in (
-        ("types", types, manifest.types),
-        ("themes", themes, manifest.themes),
-    ):
-        if value is not _UNSET:
-            updates[field] = None if _withdrawn(value) else check_tag_ids(value, vocabulary, field)
-    if not updates:
+    manifest: KeisakuManifest,
+    work_id: str,
+    *,
+    types: Any = _UNSET,
+    themes: Any = _UNSET,
+    root: Path | None = None,
+) -> str:
+    """Judge a project's types, themes, or both, in one write, and return
+    the id the record carries. Each list holds at most three distinct ids,
+    checked against the manifest's vocabulary when it declares one. None or
+    an empty list withdraws the judgment."""
+    if types is _UNSET and themes is _UNSET:
         raise ValueError("supply a types or themes judgment")
-    entry = _home(manifest, work_id)
-    if _inherits_from_parent(entry) and any(v is not None for v in updates.values()):
-        raise ValueError(
-            f"{work_id} is a companion of {entry.companion_of}; judge its parent's "
-            "types and themes instead"
-        )
-    _update_fields(manifest, entry, work_id, dict(updates))
+
+    def judged(current: KeisakuManifest, entry: ProjectEntry) -> dict[str, Any]:
+        updates: dict[str, Any] = {}
+        for field, value, vocabulary in (
+            ("types", types, current.types),
+            ("themes", themes, current.themes),
+        ):
+            if value is not _UNSET:
+                updates[field] = (
+                    None if _withdrawn(value) else check_tag_ids(value, vocabulary, field)
+                )
+        if _inherits_from_parent(entry) and any(v is not None for v in updates.values()):
+            raise ValueError(
+                f"{work_id} is a companion of {entry.companion_of}; judge its parent's "
+                "types and themes instead"
+            )
+        return updates
+
+    return _write(manifest, work_id, root, judged)
+
+
+def _write(
+    manifest: KeisakuManifest,
+    work_id: str,
+    root: Path | None,
+    judged: Callable[[KeisakuManifest, ProjectEntry], dict[str, Any]],
+) -> str:
+    """Resolve `work_id` to the one project that answers to it, check the
+    judgment against the manifest, and write it, all under the manifest's
+    lock and against the manifest as it stands on disk then: the one
+    revision every manifest editor also judges ids against, so no edit can
+    give the id a second home between the check and the write. A manifest
+    built in memory, with no file, is used as given."""
+    origin = manifest.origin()
+    if origin is None:
+        entry = _home(manifest, work_id, root)
+        return _update_fields(manifest, entry, work_id, judged(manifest, entry), held=None)
+    with state_edit(origin):
+        current = load_manifest(origin)
+        entry = _home(current, work_id, root)
+        updates = judged(current, entry)
+        return _update_fields(current, entry, work_id, updates, held=origin.resolve().parent)
 
 
 def _derived_identity(entry: ProjectEntry, target: dict[str, Any], field: str) -> Any:
@@ -184,14 +237,25 @@ def _record_default(target: dict[str, Any], field: str, value: Any) -> None:
 
 
 def _update_fields(
-    manifest: KeisakuManifest, entry: ProjectEntry, work_id: str, updates: dict[str, Any]
-) -> None:
+    manifest: KeisakuManifest,
+    entry: ProjectEntry,
+    work_id: str,
+    updates: dict[str, Any],
+    *,
+    held: Path | None,
+) -> str:
     """Apply `updates` to the one record in the entry's state file that
     carries `work_id`, validate every record in the file, and write it back.
-    The records come from the file, under its lock."""
+    The records come from the file, under its lock. `held` is the folder
+    whose lock the caller already holds (the manifest's), which is not
+    locked a second time. Returns the id the written record carries.
+
+    A write that gives the record an id another registered project already
+    answers to is refused: it would leave that id addressing no project."""
     path = state_file_path(entry.root())
     manifest.require_writable_source(path)
-    with state_edit(path):
+    same = held is not None and path.parent.resolve() == held
+    with nullcontext() if same else state_edit(path):
         works = read_works(read_state_for_rewrite(path))
         targets = [w for w in works if isinstance(w, dict) and w.get("id") == work_id]
         if len(targets) != 1:
@@ -206,6 +270,17 @@ def _update_fields(
                 _record_default(target, field, target[key])
             else:
                 target.pop(key, None)
+        if "id" in updates and target["id"] != work_id:
+            taken = [
+                other
+                for other in answering_entries(manifest, str(target["id"]))
+                if other.root().resolve() != entry.root().resolve()
+            ]
+            if taken:
+                raise ValueError(
+                    f"{taken[0].path} already answers to the id {target['id']!r}; "
+                    "choose an id no other project answers to"
+                )
         fields = ", ".join(map(repr, updates))
         try:
             records = [WorkRecord.model_validate(work) for work in works]
@@ -221,3 +296,4 @@ def _update_fields(
                 f"{', '.join(map(repr, dropped))}, so it would not keep it"
             )
         write_state_file(path, records)
+        return str(target["id"])

@@ -44,8 +44,9 @@ from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.error import CommentMark, YAMLError
 from ruamel.yaml.tokens import CommentToken
 
-from keisaku.live import home_entry
+from keisaku.live import answering_entries, home_entry, identity, one_project
 from keisaku.manifest import (
+    FAMILY_TARGET,
     KEBAB,
     MANIFEST_VERSION,
     KeisakuManifest,
@@ -393,6 +394,24 @@ def _first_error(message: str) -> str:
     return message.splitlines()[0]
 
 
+def _require_one_project(manifest: KeisakuManifest, project_id: str) -> None:
+    """Refuse a project id that no registered project, or more than one,
+    answers to (`live.one_project`), judged against `manifest`: the
+    document the edit is about to replace, read under the manifest's lock,
+    so the check and the write see one revision of the file."""
+    try:
+        found = one_project(manifest, project_id)
+    except ValueError as exc:
+        raise ManifestEditError(str(exc)) from exc
+    if found is None:
+        raise ManifestEditError(f"{project_id!r} is not a project in the manifest")
+
+
+def _in_document(path: Path, doc: CommentedMap) -> KeisakuManifest:
+    """The manifest the round-trip document holds, as it stands mid-edit."""
+    return _validate(dump_document(doc), path)
+
+
 # ── comment carrying ─────────────────────────────────────────────────────────
 
 
@@ -617,6 +636,15 @@ def add_project(
                 raise ManifestEditError(f"{entry.path} is already in the manifest")
             if project_id is not None and entry.registered_id() == project_id:
                 raise ManifestEditError(f"{entry.path} already registers the id {project_id!r}")
+        # A registration that answers to an id another project answers to
+        # would make that id address no project at all.
+        for work_id in sorted(identity(candidate).answers):
+            taken = answering_entries(current, work_id)
+            if taken:
+                raise ManifestEditError(
+                    f"{taken[0].path} already answers to the id {work_id!r}; register this "
+                    "project under another id (--id ID)"
+                )
         _seq(doc, "projects", after="version")
         _append_item(doc, "projects", item)
 
@@ -718,6 +746,7 @@ def set_lead(path: Path, family_id: str, lead: str | None) -> KeisakuManifest:
             return
         if lead not in family.get("members", []):
             raise ManifestEditError(f"lead {lead!r} is not a member of {family_id}")
+        _require_one_project(_in_document(path, doc), lead)
         _set_key(family, "lead", lead, after="closeness" if "closeness" in family else "name")
 
     return apply_edit(path, change, sections=("families",))
@@ -743,17 +772,14 @@ def _take_out(family: CommentedMap, project_id: str) -> None:
             _remove_item(family, key, list(roster).index(project_id))
 
 
-def add_member(
-    path: Path, family_id: str, project_id: str, projects: Collection[str]
-) -> KeisakuManifest:
-    """Put a project in a family. `projects` is the set of real project ids;
-    the id must be one of them exactly, never a fuzzy match. A project is in
-    one family at most, so a project that is elsewhere moves: it leaves its
-    old family."""
-    if project_id not in projects:
-        raise ManifestEditError(f"{project_id!r} is not a project in the manifest")
+def add_member(path: Path, family_id: str, project_id: str) -> KeisakuManifest:
+    """Put a project in a family. Exactly one registered project must
+    answer to the id, matched exactly, never fuzzily, judged against the
+    file being edited. A project is in one family at most, so a project
+    that is elsewhere moves: it leaves its old family."""
 
     def change(doc: CommentedMap) -> None:
+        _require_one_project(_in_document(path, doc), project_id)
         family = _family(doc, family_id)
         home = _home_of(doc, project_id)
         if home is family:
@@ -769,7 +795,12 @@ def add_member(
 def remove_member(path: Path, family_id: str, project_id: str) -> KeisakuManifest:
     """Take a project out of a family (a member or an attached project); it
     belongs to no family afterwards. The lead cannot leave until another
-    lead, or none, is named."""
+    lead, or none, is named.
+
+    This is the one family edit that does not ask which project answers to
+    the id: it removes the roster entry as written, so an id that no
+    project, or more than one, answers to can still be cleaned out of a
+    roster, and nothing is attributed to any project."""
 
     def change(doc: CommentedMap) -> None:
         family = _family(doc, family_id)
@@ -827,10 +858,16 @@ def _check_role(role: str) -> str:
 
 
 def _edit_project(
-    path: Path, work_id: str, change: Callable[[CommentedMap], None]
+    path: Path,
+    work_id: str,
+    change: Callable[[CommentedMap], None],
+    check: Callable[[CommentedMap], None] | None = None,
 ) -> KeisakuManifest:
     def apply(doc: CommentedMap) -> None:
-        change(_project_item(doc, _validate(dump_document(doc), path), work_id))
+        item = _project_item(doc, _in_document(path, doc), work_id)
+        if check is not None:
+            check(doc)
+        change(item)
 
     return apply_edit(path, apply, sections=("projects",))
 
@@ -840,12 +877,18 @@ def set_companion(path: Path, work_id: str, target: str, role: str) -> KeisakuMa
     `family:<id>`) with `role`. Changes those two keys on that one project
     entry and nothing else."""
     _check_role(role)
+    target = target.strip()
 
     def change(item: CommentedMap) -> None:
-        _set_key(item, "companion_of", target.strip(), after="id")
+        _set_key(item, "companion_of", target, after="id")
         _set_key(item, "role", role, after="companion_of")
 
-    return _edit_project(path, work_id, change)
+    def check(doc: CommentedMap) -> None:
+        # A family target is checked by the manifest's own validation.
+        if not target.startswith(FAMILY_TARGET) and KEBAB.match(target):
+            _require_one_project(_in_document(path, doc), target)
+
+    return _edit_project(path, work_id, change, check)
 
 
 def clear_companion(path: Path, work_id: str) -> KeisakuManifest:

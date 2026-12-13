@@ -461,6 +461,16 @@ class KeisakuManifest(BaseModel):
             numbers[door.number] = door.id
         return self
 
+    # The file this manifest was read from, when it was read from one, so a
+    # writer that must judge an id against the manifest as it stands on
+    # disk can read it again under its lock.
+    _origin: Path | None = PrivateAttr(default=None)
+
+    def origin(self) -> Path | None:
+        """The file this manifest was read from, or None for one built in
+        memory."""
+        return self._origin
+
     def set_base(self, base: Path) -> None:
         """Resolve every relative project path against `base` from now on."""
         for entry in self.projects:
@@ -513,6 +523,7 @@ def parse_manifest(text: str, origin: Path) -> KeisakuManifest:
     except ValidationError as exc:
         raise ValueError(f"manifest invalid: {origin}\n{exc}") from exc
     manifest.set_base(origin.expanduser().absolute().parent)
+    manifest._origin = origin.expanduser().absolute()
     return manifest
 
 

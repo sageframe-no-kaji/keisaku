@@ -223,7 +223,7 @@ footer { margin-top:2.5rem; padding-top:1rem; border-top:1px solid var(--border)
 {% endif %}
 <fieldset class="editor-fields" data-edit-only{% if not edit_mode %} hidden disabled{% endif %}>
 {% set j = judgments.get(row['id']) %}
-{% if j %}{% with saved = false, error = none %}{% include "_judge.html" %}{% endwith %}{% elif row['id'] in ambiguous %}<p class="note ambiguous">More than one project carries the id {{ row['id'] }}, so a judgment cannot tell which one it is for. Give one of them another id first: an <code>id</code> on its manifest entry.</p>{% else %}<p class="note">{% include "_awaiting_state.html" %}</p>{% endif %}
+{% if j %}{% with saved = false, error = none %}{% include "_judge.html" %}{% endwith %}{% elif row['id'] in ambiguous %}<p class="note ambiguous">More than one project carries the id {{ row['id'] }}, so a judgment cannot tell which one it is for. Give one of them another id first: declare an <code>id</code> on its manifest entry and run <code>keisaku refresh</code>, or, where its state file keeps the shared id, run <code>keisaku set {{ row['id'] }} id null --path FOLDER</code> for that project.</p>{% else %}<p class="note">{% include "_awaiting_state.html" %}</p>{% endif %}
 </fieldset>
 {% if row['last'] or row['last_headline'] or row['last_date'] %}
 <h3>Last</h3>

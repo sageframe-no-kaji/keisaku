@@ -424,6 +424,15 @@ def set_command(
             "as plain text. null or an empty list withdraws the judgment.",
         ),
     ],
+    folder: Annotated[
+        Path | None,
+        typer.Option(
+            "--path",
+            metavar="FOLDER",
+            help="The project's folder, when more than one registered project answers to ID: "
+            "the write goes to the one registered at FOLDER.",
+        ),
+    ] = None,
     manifest_path: _ManifestOption = None,
 ) -> None:
     """Write one judgment into a project's state file. It survives every refresh.
@@ -431,18 +440,21 @@ def set_command(
     Only judgment fields accept a value. Fields keisaku derives, such as
     repo or last_updated, refuse it, because the next refresh would
     overwrite it. The project must have been refreshed once, so that its
-    state file exists.
+    state file exists. An ID that more than one registered project answers
+    to is refused unless --path names the folder of the one meant.
     """
     _, manifest = _load(manifest_path)
     parsed = parse_value(value)
     try:
-        write_editorial(manifest, work_id, field, parsed)
+        written = write_editorial(manifest, work_id, field, parsed, root=folder)
     except ValueError as exc:
         _fail(str(exc))
     if parsed is None or parsed == [] or parsed == {}:
         typer.echo(f"Withdrew {field} on {work_id}.")
     else:
         typer.echo(f"Set {field} on {work_id}: {json.dumps(parsed, ensure_ascii=False)}")
+    if written != work_id:
+        typer.echo(f"The project's id is now {written}.")
 
 
 # ── mcp ─────────────────────────────────────────────────────────────────────

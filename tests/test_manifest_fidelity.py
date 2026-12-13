@@ -40,7 +40,7 @@ EDITS: dict[str, tuple[str, Edit]] = {
     "set_closeness": ("families", lambda p: me.set_closeness(p, "lamps", "far")),
     "remove_closeness": ("families", lambda p: me.set_closeness(p, "lamps", None)),
     "set_lead": ("families", lambda p: me.set_lead(p, "lamps", None)),
-    "add_member": ("families", lambda p: me.add_member(p, "spare", "kiln", PROJECTS)),
+    "add_member": ("families", lambda p: me.add_member(p, "spare", "kiln")),
     "remove_member": ("families", lambda p: me.remove_member(p, "lamps", "kiln")),
     "delete_family": ("families", lambda p: me.delete_family(p, "spare")),
     "set_types": ("types", lambda p: me.set_vocabularies(p, types={"tool": "Tool", "web": "Web"})),

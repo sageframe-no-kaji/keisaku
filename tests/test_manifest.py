@@ -133,7 +133,7 @@ def test_keys_that_left_the_manifest_are_rejected(tmp_path: Path, key: str) -> N
 
 
 def test_empty_file_is_an_empty_manifest(tmp_path: Path) -> None:
-    assert load_manifest(_write(tmp_path, "")) == KeisakuManifest()
+    assert load_manifest(_write(tmp_path, "")).model_dump() == KeisakuManifest().model_dump()
 
 
 # ── paths ────────────────────────────────────────────────────────────────────

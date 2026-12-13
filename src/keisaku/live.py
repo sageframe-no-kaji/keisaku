@@ -25,6 +25,7 @@ import direction acyclic.
 """
 
 from dataclasses import dataclass
+from pathlib import Path
 
 from keisaku.aggregate import (
     Aggregate,
@@ -140,23 +141,49 @@ def shared_ids(manifest: KeisakuManifest) -> frozenset[str]:
     return frozenset(shared)
 
 
-def home_entry(manifest: KeisakuManifest, work_id: str) -> ProjectEntry | None:
+def ambiguity(work_id: str, homes: list[ProjectEntry]) -> str:
+    """The refusal for an id more than one registered project answers to,
+    naming each project's folder and how to give one of them another id."""
+    return (
+        f"{work_id!r} is the id of more than one project "
+        f"({', '.join(str(entry.path) for entry in homes)}). Give one of them another id "
+        "first: declare an `id` on its manifest entry and run `keisaku refresh`. Where a "
+        "project's state file keeps the shared id anyway (an id judgment), run "
+        f"`keisaku set {work_id} id null --path FOLDER` for that project, which gives it its "
+        "declared id, or its folder's"
+    )
+
+
+def one_project(manifest: KeisakuManifest, work_id: str) -> ProjectEntry | None:
+    """The one registered project that answers to `work_id`
+    (`answering_entries`), or None when none does. Raises ValueError when
+    more than one does: the id cannot tell which project is meant."""
+    homes = answering_entries(manifest, work_id)
+    if len(homes) > 1:
+        raise ValueError(ambiguity(work_id, homes))
+    return homes[0] if homes else None
+
+
+def home_entry(
+    manifest: KeisakuManifest, work_id: str, root: Path | None = None
+) -> ProjectEntry | None:
     """The one manifest entry a write by `work_id` lands on. Raises
     ValueError when more than one entry answers to the id by any route
     (`answering_entries`): a write names only the id, so it cannot tell
-    which project was meant, and the reads show them all. None when none
-    answers, or when the one that does is writable but no record in its
-    state file carries the id yet (it needs a refresh first). A read-only
-    entry is returned, for the writer to refuse by name.
+    which project was meant, and the reads show them all. `root`, a
+    project folder, narrows the entries that answer to the registration at
+    that folder, so a write that names the folder as well as the id is
+    unambiguous. None when none answers, or when the one that does is
+    writable but no record in its state file carries the id yet (it needs
+    a refresh first). A read-only entry is returned, for the writer to
+    refuse by name.
     """
     homes = answering_entries(manifest, work_id)
+    if root is not None:
+        folder = root.expanduser().resolve()
+        homes = [entry for entry in homes if entry.root().resolve() == folder]
     if len(homes) > 1:
-        raise ValueError(
-            f"{work_id!r} is the id of more than one project "
-            f"({', '.join(str(entry.path) for entry in homes)}). Give one of them another "
-            "id first: an `id` on its manifest entry, or, where an id judgment caused the "
-            "collision, the `id` in that project's .keisaku.json"
-        )
+        raise ValueError(ambiguity(work_id, homes))
     if not homes:
         return None
     home = homes[0]

@@ -9,7 +9,11 @@ with none at once. A refusal answers 422 with the same fragment and the
 sentence on top; the file was not touched.
 
 Membership is read from the manifest, never from compose-time stamps, and
-ids match exactly. Names come from the cold read of the projects
+ids match exactly. Adding a member and naming a lead are refused unless
+exactly one registered project answers to the id; the manifest editor
+checks that against the file it is about to replace. Taking an id out of a
+family is allowed whatever answers to it, so an id that has come to name
+two projects, or none, can be cleaned out of a roster. Names come from the cold read of the projects
 (`status_projection.cold_members`): identity only, no state-summary parse,
 so a write answers quickly. Which projects are attached to a lead stays a
 text edit in the manifest.
@@ -176,7 +180,6 @@ def register(app: FastAPI, holder: ManifestHolder) -> None:
                 request, families_context(manifest, error="choose a project to add"), 422
             )
         old = next((f.id for f in manifest.families if work_id in f.all_members()), None)
-        projects = {r.id for r in cold_members(manifest)}
         note = (
             f"moved {work_id} from {old} to {family_id}"
             if old
@@ -184,7 +187,7 @@ def register(app: FastAPI, holder: ManifestHolder) -> None:
         )
         return judge(
             request,
-            lambda: manifest_edit.add_member(holder.path, family_id, work_id, projects),
+            lambda: manifest_edit.add_member(holder.path, family_id, work_id),
             note,
         )
 

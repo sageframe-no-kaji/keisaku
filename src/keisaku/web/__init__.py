@@ -23,7 +23,7 @@ from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse
 
 from keisaku.aggregate import Aggregate, compose
-from keisaku.editorial import write_tags
+from keisaku.editorial import UNCHANGED, write_editorial, write_tags
 from keisaku.manifest import KeisakuManifest
 from keisaku.models import WorkRecord
 from keisaku.status_page import ClassificationView, PageLevels, render_classification
@@ -60,7 +60,9 @@ class AmbiguousIdError(Exception):
 
 AMBIGUOUS = (
     "More than one project carries the id {id}, so keisaku cannot tell which one is meant. "
-    "Give one of them another id first: an id on its manifest entry."
+    "Give one of them another id first: declare an id on its manifest entry and run "
+    "keisaku refresh, or, where its state file keeps the shared id, run "
+    "keisaku set {id} id null --path FOLDER for that project."
 )
 
 
@@ -164,7 +166,12 @@ def create_app(manifest_path: Path, *, bind_host: str = "127.0.0.1") -> FastAPI:
             }
             if not axes:
                 raise ValueError("Choose types or themes before saving.")
-            write_tags(manifest, work_id, **axes)
+            write_tags(
+                manifest,
+                work_id,
+                types=axes.get("types", UNCHANGED),
+                themes=axes.get("themes", UNCHANGED),
+            )
         except ValueError as exc:
             error = short_error(exc)
         agg = compose(manifest)
@@ -216,7 +223,7 @@ def create_app(manifest_path: Path, *, bind_host: str = "127.0.0.1") -> FastAPI:
                     for part in choice.split(",")
                     if part.strip()
                 ]
-                write_tags(manifest, work_id, **{field: values})
+                write_editorial(manifest, work_id, field, values)
             else:
                 holder.write_judgment(work_id, field, parse_value(field, (value or [""])[-1]))
         except ValueError as exc:

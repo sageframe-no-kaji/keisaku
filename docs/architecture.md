@@ -137,7 +137,14 @@ The tests that hold the boundary:
 
 Several faces address a project by id, and two folders can derive or declare the same id. `live.py` holds the one rule. `identity(entry)` gives the ids an entry answers to: the ids of the valid records in its state file, the ids a live read would give it, and, while it has no readable record or its folder cannot be read, its registered id. `answering_entries(manifest, id)` lists every entry that answers to an id, and `shared_ids` lists the ids more than one entry answers to.
 
-Every id-addressed read and write goes through it. `home_entry` returns the one entry a write lands on and raises when more than one answers, so `editorial.write_editorial`, the dashboard's write routes and stop-tracking all refuse an ambiguous id rather than guess. The reads show every project that answers, the dashboard marks a shared id in place of its controls, and the feed withholds both records (`duplicate-id-withheld`). `tests/test_one_identity.py` and `tests/test_duplicate_id_writes.py` cover it.
+Every id-addressed read and write goes through it. `home_entry` returns the one entry a write lands on and raises when more than one answers, and `one_project` does the same for a manifest edit that names a project. The reads show every project that answers, the dashboard marks a shared id in place of its controls, and the feed withholds both records (`duplicate-id-withheld`).
+
+The check sits inside the two writers, under their locks, so no caller can skip it or judge it against an older manifest:
+
+- **The manifest editor.** Every editor that names a project (adding a family member, naming a lead, a companion's target, the project a companion edit or stop-tracking acts on) resolves the id against the manifest parsed from the document it is about to replace, inside `apply_edit`'s lock. Exactly one registered project must answer. A new registration (`add_project`) is refused when any id it would answer to is already answered by another project, so registering cannot create a collision. Taking an id out of a family's roster is the one edit that does not ask: it removes the roster entry as written, so an id that has come to name two projects, or none, can be cleaned out, and nothing is attributed to either project.
+- **The state-file writer.** `editorial.write_editorial` and `write_tags` take the manifest's lock, read the manifest again from its file, resolve the id against it, and only then take the state file's lock and write, so the id is judged against the same revision every manifest edit is. A write that would give a record an id another project already answers to is refused. `--path FOLDER` on `keisaku set` names the registration as well as the id, which is how one of two projects sharing an id is given another (`keisaku set ID id null --path FOLDER` withdraws its id judgment).
+
+`tests/test_one_identity.py`, `tests/test_duplicate_id_writes.py` and `tests/test_identity_writes.py` cover it.
 
 ## The editorial write path
 
@@ -157,7 +164,7 @@ Every id-addressed read and write goes through it. `home_entry` returns the one 
 - the manifest lies inside a folder it registers as read-only;
 - the file changed on disk during the edit, or since the revision a confirmation was shown for.
 
-The editors themselves refuse what would be wrong in meaning: a second manifest where one exists (`new_manifest`), a folder or id already registered (`add_project`), and family, member, lead and companion changes that name something that does not exist. `tests/test_manifest_edit.py`, `tests/test_manifest_fidelity.py` and `tests/test_manifest_in_read_only.py` cover them.
+The editors themselves refuse what would be wrong in meaning: a second manifest where one exists (`new_manifest`), a folder already registered or an id another project already answers to (`add_project`), and family, member, lead and companion changes that name something that does not exist, or a project id that more than one registered project answers to. `tests/test_manifest_edit.py`, `tests/test_manifest_fidelity.py` and `tests/test_manifest_in_read_only.py` cover them.
 
 `tracking.py` removes a registration. It refuses while a family, a companion or a relationship still names the project, or while the id is ambiguous, and never touches the project's folder.
 
