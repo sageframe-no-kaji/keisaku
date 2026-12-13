@@ -474,15 +474,9 @@ def test_aggregate_takes_an_output_folder_and_refuses_a_read_only_one(
 def test_aggregate_writes_exactly_what_the_emit_function_writes(
     body: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The command is a pass-through to `emit_projections`; the clock is frozen
+    # The command is a pass-through to `emit_projections`; the clock is fixed
     # so `generated_at` agrees.
-    class _Frozen(datetime):
-        @classmethod
-        def now(cls, tz: object = None) -> "_Frozen":
-            return cls(2026, 11, 16, 12, 0, 0)
-
-    for module in ("aggregate", "overlay", "refresh"):
-        monkeypatch.setattr(f"keisaku.{module}.datetime", _Frozen)
+    monkeypatch.setenv("KEISAKU_NOW", datetime.now().replace(microsecond=0).isoformat())
     verb, direct = tmp_path / "verb", tmp_path / "direct"
     assert runner.invoke(app, ["aggregate", "--out", str(verb)]).exit_code == 0
     emit_projections(load_manifest(body), direct)

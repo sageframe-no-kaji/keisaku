@@ -17,13 +17,12 @@ text edit in the manifest.
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime
 from typing import Any
 
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
-from keisaku import manifest_edit
+from keisaku import clock, manifest_edit
 from keisaku.manifest import FamilyEntry, KeisakuManifest
 from keisaku.status_page import PageLevels
 from keisaku.status_projection import cold_members
@@ -97,7 +96,7 @@ def families_context(
         "levels": PageLevels.from_manifest(manifest),
         "saved": saved,
         "error": error,
-        "generated_at": datetime.now().isoformat(timespec="seconds"),
+        "generated_at": clock.stamp(),
     }
 
 

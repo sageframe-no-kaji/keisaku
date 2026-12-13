@@ -171,13 +171,9 @@ def test_overview_and_status_json_agree_on_the_hot_fields(face: dict[str, Path])
     assert live["beta"]["stale"] is False and live["beta"]["age_days"] == 0
 
 
-class _Later(date):
-    """`date.today()` thirty days on: every fixture row ages out of the window."""
-
-    @classmethod
-    def today(cls) -> "_Later":
-        real = date.today()
-        return cls.fromordinal(real.toordinal() + 30)
+def _thirty_days_on() -> str:
+    """keisaku's clock thirty days on: every fixture row ages out of the window."""
+    return f"{date.fromordinal(date.today().toordinal() + 30).isoformat()}T12:00:00"
 
 
 def test_needs_me_is_blocked_stale_or_recent_in_order(
@@ -191,7 +187,7 @@ def test_needs_me_is_blocked_stale_or_recent_in_order(
     _block_beta(face)
     assert [row["id"] for row in needs_me()["works"]] == ["beta", "alpha"]  # blocked first
 
-    monkeypatch.setattr(mcp_server, "date", _Later)
+    monkeypatch.setenv("KEISAKU_NOW", _thirty_days_on())
     aged = needs_me()
     assert [row["id"] for row in aged["works"]] == ["beta"]  # alpha aged out; beta is blocked
     assert aged["works"][0]["age_days"] == 30

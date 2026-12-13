@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+from keisaku import clock
 from keisaku.models import Stage, StateBlock
 
 _TOKEN = "**STATE-SUMMARY**"
@@ -274,7 +275,7 @@ def _contract_as_of(repo_root: Path, file: Path) -> tuple[str | None, list[str]]
     """
     mtime = _mtime_date(file)
     issues: list[str] = []
-    if mtime is not None and mtime > date.today().isoformat():
+    if mtime is not None and mtime > clock.today().isoformat():
         issues.append(f"as_of-in-future: {mtime}")
     dates = [d for d in (_last_commit_date(repo_root, file), mtime) if d is not None]
     return (max(dates) if dates else None), issues

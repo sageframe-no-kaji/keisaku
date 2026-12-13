@@ -17,13 +17,13 @@ import signal
 import threading
 import time
 from collections.abc import Sequence
-from datetime import date
 from pathlib import Path
 from types import FrameType
 from typing import Annotated, Any, NoReturn
 
 import typer
 
+from keisaku import clock
 from keisaku.editorial import write_editorial
 from keisaku.emit import emit_projections
 from keisaku.ingest.closeout import is_blocked, load_state_block
@@ -316,7 +316,7 @@ def status(manifest_path: _ManifestOption = None) -> None:
     started = time.perf_counter()
     agg = compose_status(manifest)
     elapsed = time.perf_counter() - started
-    today, names = date.today(), family_names(agg)
+    today, names = clock.today(), family_names(agg)
     rows = [status_row(record, today, names) for record in agg.members]
 
     id_width = max((len(row["id"]) for row in rows), default=7)

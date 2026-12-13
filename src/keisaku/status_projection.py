@@ -31,6 +31,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from keisaku import clock
 from keisaku.aggregate import (
     Aggregate,
     DriftReport,
@@ -267,7 +268,7 @@ def status_envelope(agg: StatusAggregate, today: date | None = None) -> dict[str
     `works` (the members' rows), `drift` (the full ledger), and `chains`
     (each project's chain inventory, relative paths only). `today` is
     injectable so `age_days` is testable; the default is the real date."""
-    today = today or date.today()
+    today = today or clock.today()
     names = family_names(agg)
     return {
         "keisaku": SPEC_VERSION,

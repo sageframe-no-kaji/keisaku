@@ -20,11 +20,11 @@ from a feed. A feed's records carry the live overlay's derived headline, and
 persisting one would save that headline as if it were authored.
 """
 
-from datetime import datetime
 from typing import Any
 
 from pydantic import ValidationError
 
+from keisaku import clock
 from keisaku.live import home_entry
 from keisaku.manifest import KeisakuManifest, ProjectEntry, check_tag_ids
 from keisaku.models import (
@@ -173,7 +173,7 @@ def _record_default(target: dict[str, Any], field: str, value: Any) -> None:
     provenance = target.get(key)
     if not isinstance(provenance, dict):
         provenance = target[key] = {
-            "generated_at": datetime.now().isoformat(timespec="seconds"),
+            "generated_at": clock.stamp(),
             "generator_version": str(SPEC_VERSION),
         }
     defaults = provenance.get("derived_defaults")

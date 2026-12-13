@@ -14,10 +14,10 @@ file never does. What a refresh persists is cold facts and judgments. A
 from collections.abc import Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, field
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from keisaku import clock
 from keisaku.ingest.closeout import load_state_block
 from keisaku.ingest.description import parse_description
 from keisaku.ingest.repo import derive_repo_fields
@@ -98,7 +98,7 @@ def derive_record(repo_root: Path, contract_path: Path | None = None) -> WorkRec
         derived_defaults["substantive_description"] = list(description.substantive)
 
     provenance = KeisakuProvenance(
-        generated_at=datetime.now().isoformat(timespec="seconds"),
+        generated_at=clock.stamp(),
         generator_version=str(SPEC_VERSION),
         sources=sources,
         derived_defaults=derived_defaults,

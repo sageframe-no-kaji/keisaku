@@ -21,7 +21,6 @@ render handed out; and the file is checked again before it opens.
 """
 
 import sys
-from datetime import datetime
 from html import escape
 from ipaddress import ip_address
 from subprocess import SubprocessError, run
@@ -30,7 +29,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 
-from keisaku import manifest_edit
+from keisaku import clock, manifest_edit
 from keisaku.aggregate import DriftReport, assemble
 from keisaku.chain_documents import Document, document_links
 from keisaku.editorial import write_editorial
@@ -217,7 +216,7 @@ def register(app: FastAPI, holder: ManifestHolder) -> None:
                 chain_links=links,
                 judgments=judgments,
                 ambiguous=ambiguous,
-                reread_at=datetime.now().astimezone().isoformat(timespec="seconds")
+                reread_at=clock.now().astimezone().isoformat(timespec="seconds")
                 if reread
                 else None,
             ),

@@ -10,8 +10,7 @@ flags. Everything downstream (`blocked`, staleness, age, the last layer,
 `in_production`'s stage) is computed from `state` after it, at read.
 """
 
-from datetime import datetime
-
+from keisaku import clock
 from keisaku.headline import derive_headline
 from keisaku.ingest.closeout import ContractParse, is_closeout_issue
 from keisaku.models import SPEC_VERSION, KeisakuProvenance, WorkRecord
@@ -32,7 +31,7 @@ def overlay_live(record: WorkRecord, parse: ContractParse) -> WorkRecord:
         record.headline = derive_headline(parse.block.next if parse.block else None)
     if record.provenance is None:
         record.provenance = KeisakuProvenance(
-            generated_at=datetime.now().isoformat(timespec="seconds"),
+            generated_at=clock.stamp(),
             generator_version=str(SPEC_VERSION),
         )
     carried = [i for i in record.provenance.contract_issues if not is_closeout_issue(i)]

@@ -33,12 +33,13 @@ with one id: each is a line in the ledger, and composition carries on.
 import re
 from collections import Counter
 from dataclasses import asdict, dataclass, field
-from datetime import date, datetime
+from datetime import date
 from typing import Any, Literal
 from urllib.parse import urlparse
 
 from pydantic import ValidationError
 
+from keisaku import clock
 from keisaku.ingest.closeout import is_blocked, load_state_block
 from keisaku.levels import classify, companion_parent, records_by_id
 from keisaku.manifest import (
@@ -600,7 +601,7 @@ def assemble(
         themes=dict(manifest.themes),
         doors=list(manifest.doors),
         families=list(manifest.families),
-        generated_at=datetime.now().isoformat(timespec="seconds"),
+        generated_at=clock.stamp(),
     )
     _stamp_families(agg)
     classify(manifest, agg.records, agg.drift.levels)

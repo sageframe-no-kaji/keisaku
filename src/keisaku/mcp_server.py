@@ -22,12 +22,12 @@ that keeps none.
 """
 
 import re
-from datetime import date
 from pathlib import Path
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 
+from keisaku import clock
 from keisaku.aggregate import compose, families_dump
 from keisaku.editorial import write_editorial
 from keisaku.live import compose_focused, compose_live
@@ -95,7 +95,7 @@ WORK_STATUS_FIELDS = ("headline", "last_headline", "last_date", "blocked", "age_
 
 
 def _rows(agg: StatusAggregate) -> list[dict[str, Any]]:
-    today = date.today()
+    today = clock.today()
     names = family_names(agg)
     return [status_row(record, today, names) for record in agg.members]
 
@@ -162,7 +162,7 @@ def work_state(work_id: str) -> dict[str, Any]:
     record = next((r for r in agg.records if r.id == work_id), None)
     if record is None:
         raise ValueError(f"unknown project id {work_id!r}; overview() lists every project")
-    row = status_row(record, date.today(), family_names(agg))
+    row = status_row(record, clock.today(), family_names(agg))
     return {
         "work": dump_record(record),
         "status": {name: row[name] for name in WORK_STATUS_FIELDS},
