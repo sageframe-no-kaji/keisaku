@@ -190,7 +190,9 @@ def test_derive_entry_record_seats_a_declared_id(tmp_path: Path) -> None:
     seated = derive_entry_record(ProjectEntry(path=root, id="lamp"))
     assert seated.id == "lamp"
     assert seated.provenance is not None
-    assert seated.provenance.derived_defaults["id"] == "lamp-controller"  # the drift stays visible
+    # A declaration is a source: recorded as the id's default, so a changed
+    # declaration replaces it at the next refresh, and a judgment still shows.
+    assert seated.provenance.derived_defaults["id"] == "lamp"
 
 
 # ── refresh_all: the manifest walk ───────────────────────────────────────────
@@ -207,7 +209,7 @@ def test_refresh_all_seats_a_declared_id_and_skips_missing_roots(tmp_path: Path)
     assert refresh_all(manifest).written == [state_file_path(root.resolve())]
     record = _work(root)
     assert record["id"] == "lamp-maker"
-    assert record["_keisaku"]["derived_defaults"]["id"] == "lampmaker"
+    assert record["_keisaku"]["derived_defaults"]["id"] == "lamp-maker"
     assert refresh_all(manifest).written == []  # unchanged content: nothing written
 
 

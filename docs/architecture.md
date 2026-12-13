@@ -70,7 +70,7 @@ The rewrite check is total (`rewrite_problem`, `lost_in_rewrite`): a record is r
 - an editorial field keeps the value on disk;
 - an override field keeps the value on disk when it differs from the default recorded at the last refresh (a judgment), and otherwise takes the fresh value. The fresh default is always recorded.
 
-Records are matched by their recorded default id, so a judged `id` does not orphan its record. A record on disk with no derived counterpart is carried forward unchanged. `tests/test_merge.py` covers each class.
+Records are matched by their recorded default id, so a judged `id` does not orphan its record. A manifest entry's declared `id` is a source, like the folder it stands in for: the derivation gives the record that id and records it as the id's default (`refresh.derive_entry_record`), so a changed declaration reaches the record at the next refresh, while an id a person judged in the state file still beats it. A state file written before declarations were recorded this way holds the declared id with the folder's id as its default, which reads as a judgment: while the declaration is unchanged, the next refresh records it as the default and the record heals; once it has changed, the record keeps the earlier id, every read flags it (`declared-id-not-carried`, naming the command), and `keisaku set ID id null --path FOLDER` gives it its declared id, every other judgment kept. A record on disk with no derived counterpart is carried forward unchanged. `tests/test_merge.py` covers each class.
 
 ## How a refresh flows
 

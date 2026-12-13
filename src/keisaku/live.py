@@ -148,7 +148,8 @@ def ambiguity(work_id: str, homes: list[ProjectEntry]) -> str:
         f"{work_id!r} is the id of more than one project "
         f"({', '.join(str(entry.path) for entry in homes)}). Give one of them another id "
         "first: declare an `id` on its manifest entry and run `keisaku refresh`. Where a "
-        "project's state file keeps the shared id anyway (an id judgment), run "
+        "project's state file keeps the shared id anyway (an id judgment, or an id declared "
+        "before keisaku recorded declarations as such), run "
         f"`keisaku set {work_id} id null --path FOLDER` for that project, which gives it its "
         "declared id, or its folder's"
     )

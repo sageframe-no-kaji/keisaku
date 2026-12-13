@@ -22,7 +22,7 @@ from keisaku.ingest.closeout import load_state_block
 from keisaku.ingest.description import parse_description
 from keisaku.ingest.repo import derive_repo_fields, repo_issues
 from keisaku.manifest import MISSING, KeisakuManifest, ProjectEntry, folder_id
-from keisaku.merge import merge, merge_record
+from keisaku.merge import merge
 from keisaku.models import SPEC_VERSION, KeisakuProvenance, Link, WorkRecord
 from keisaku.statefile import (
     read_state_file,
@@ -135,12 +135,30 @@ def _opt_str(value: object) -> str | None:
 def derive_entry_record(entry: ProjectEntry, root: Path | None = None) -> WorkRecord:
     """The derived record for a manifest entry: `derive_record` at the
     entry's root (or `root`, when the caller has already resolved it), with
-    the entry's declared `id` seated the way a judgment is, so the derived
-    id stays recorded beside it."""
+    the entry's declared `id` as the derived id, recorded as the id's
+    default. A declaration is a source, like the folder it replaces: the
+    merge tells it from an id a person judged in the state file, so a
+    changed declaration reaches the record at the next refresh while a
+    judgment still beats it.
+
+    A state file written before declarations were recorded this way holds
+    the declared id with the folder's id as its default, which reads as a
+    judgment. While the declaration is unchanged the next refresh records
+    it as the default and the record heals; once the declaration has
+    changed, the record keeps the earlier id, the reads flag it
+    (`declared-id-not-carried`), and `keisaku set ID id null --path FOLDER`
+    gives it its declared id."""
     derived = derive_record(root or entry.root(), entry.contract_path)
-    if entry.id is not None:
-        derived = merge_record({"id": entry.id}, derived)
-    return derived
+    if entry.id is None or derived.provenance is None:
+        return derived
+    provenance = derived.provenance
+    defaults = {**provenance.derived_defaults, "id": entry.id}
+    return derived.model_copy(
+        update={
+            "id": entry.id,
+            "provenance": provenance.model_copy(update={"derived_defaults": defaults}),
+        }
+    )
 
 
 def resolve_repo_root(start: Path) -> Path:

@@ -28,7 +28,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from keisaku import clock
-from keisaku.live import answering_entries, home_entry
+from keisaku.live import answering_entries, home_entry, identity
 from keisaku.manifest import KeisakuManifest, ProjectEntry, check_tag_ids, load_manifest
 from keisaku.models import (
     SPEC_VERSION,
@@ -67,6 +67,16 @@ def _home(manifest: KeisakuManifest, work_id: str, root: Path | None) -> Project
     caller names the folder too."""
     entry = home_entry(manifest, work_id, root)
     if entry is None:
+        for declaring in manifest.projects:
+            kept = sorted(identity(declaring).persisted - {work_id})
+            if declaring.id == work_id and kept and declaring.root_problem() is None:
+                raise ValueError(
+                    f"{work_id!r} is the id {declaring.path} declares, but its state file "
+                    f"still carries {kept[0]!r}: an id judgment, or an id declared before "
+                    "keisaku recorded declarations as such. Run "
+                    f"`keisaku set {kept[0]} id null --path {declaring.root()}` to give it "
+                    "its declared id"
+                )
         where = f" in {root}" if root is not None else ""
         raise ValueError(
             f"no state file{where} carries {work_id!r} — if it is a manifest project, "

@@ -582,6 +582,23 @@ def _flag_graph(agg: Aggregate) -> None:
                 )
 
 
+def _flag_undeclared(records: list[tuple[WorkRecord, str]], drift: DriftReport) -> None:
+    """Flag a record whose id is not the one its manifest entry declares:
+    an id judgment beats a declaration, and a state file written before
+    declarations were recorded as defaults keeps an earlier declared id.
+    Either way the manifest says one thing and the reads another, and the
+    line says how to give the project its declared id."""
+    for record, origin in records:
+        entry = getattr(origin, "entry", None)
+        if not isinstance(entry, ProjectEntry) or entry.id is None or record.id == entry.id:
+            continue
+        drift.graph.append(
+            f"declared-id-not-carried: {entry.path} declares {entry.id!r} and its state file "
+            f"carries {record.id!r}; to give it its declared id: "
+            f"keisaku set {record.id} id null --path {entry.root()}"
+        )
+
+
 def _flag_duplicates(records: list[tuple[WorkRecord, str]], drift: DriftReport) -> None:
     seen: dict[str, list[str]] = {}
     for record, origin in records:
@@ -626,6 +643,7 @@ def assemble(
             agg.drift.contract_flags.append(f"contract-flags: {record.id}: {issues}")
     _flag_graph(agg)
     _flag_duplicates(origins, agg.drift)
+    _flag_undeclared(origins, agg.drift)
     _flag_withheld(agg)
     return agg
 
