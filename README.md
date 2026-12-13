@@ -18,9 +18,9 @@ The usual answer is a board. A board is a second copy of the truth, and a second
 
 It reads the first copy.
 
-- **Where a project stands** comes from its state-summary block: stage, last step, next step, holdup. You already write this at the end of every session. Keisaku reads it fresh at every look and never stores it.
+- **Where a project stands** comes from its state-summary block: stage, last step, next step, holdup. You already write this at the end of every session. Keisaku reads it fresh at every look and keeps no copy in the project.
 - **What a project is** comes from its own files: the name from the README, the dates from git, the license from `LICENSE`, the stack from its package manifest, the description from `metadata/description.md`.
-- **What you think of it** is the only thing you enter: how much it matters, whether it is public, what it belongs with. Judgments live in the project's own `.keisaku.json`, and no refresh will ever touch them.
+- **What you think of it** is the only thing you enter: how much it matters, whether it is public, what it belongs with. A project's judgments live in its own `.keisaku.json`, and no refresh will ever touch them.
 
 Then it serves that one picture four ways: a local dashboard, a command line, an MCP server for your agents, and an optional public feed for a portfolio site.
 
@@ -92,6 +92,8 @@ keisaku refresh     # writes each project's .keisaku.json
 keisaku status      # every project, read fresh, in the terminal
 keisaku serve       # the dashboard
 ```
+
+On the demo workspace, `keisaku status` prints this:
 
 ```text
 project         stage       headline                                                  as of

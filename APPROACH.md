@@ -22,15 +22,15 @@ The failure was not the board. It was the second copy.
 
 **Derived fields are overwritten.** Each project carries a `.keisaku.json` at its root. It is a build artifact, treated like a lockfile. Edit a derived field by hand and the next refresh takes the edit away. That is the mechanism. A file that tolerates hand edits is a file someone has to remember to edit.
 
-**Judgment is entered once, where it lives.** Some things no artifact can tell you: how much a project matters, whether it is public, what it belongs with. Those are judgments, and they are yours. Keisaku keeps them in the same file, classified so that no ingest will ever touch them. A judgment is absent until you make it. Nothing is guessed on your behalf.
+**Judgment is entered once, where it lives.** Some things no artifact can tell you: how much a project matters, whether it is public, what it belongs with. Those are judgments, and they are yours. Keisaku keeps a project's judgments in that project's own file, and the ones that span projects — what belongs with what — in the manifest. They are classified so that no ingest will ever touch them. A judgment is absent until you make it. Nothing is guessed on your behalf.
 
 **Every field declares who may write it and who may read it.** Derived, judged, or a derived default a judgment can beat. Public or private. The classification sits on the field's own declaration, and the merge and the public feed are both read off those declarations. There is no second table to fall out of step.
 
-**Hot state is never stored.** Where a project stands today — its last step, its next step, what is holding it up — is read fresh from the project's state-summary block at every look. Keisaku does not keep a copy, because a copy of hot state is stale by definition.
+**Hot state is never kept in the record.** Where a project stands today — its last step, its next step, what is holding it up — is read fresh from the project's state-summary block at every look. The project's own file holds none of it, because a stored copy of hot state is stale by definition. The composed views carry it, and they are rebuilt on every run.
 
-**The stick flags. It never invents.** A missing README yields no name, not a guessed one. A state-summary block that does not parse yields a flag naming the clause it broke, and the record still emits. A damaged file is preserved and reported, never rewritten. The tool degrades one project at a time and tells you what it could not read.
+**The stick flags. It never invents.** A licence file that does not state its version yields no licence, not a guessed one. A state-summary block that does not parse yields a flag naming what is missing, and the record still emits. A damaged file is preserved and reported, never rewritten. The tool degrades one project at a time and tells you what it could not read.
 
-**Private until you say otherwise.** Nothing reaches the public feed unless a person marked that project public, and what reaches it is only the fields declared public. The state-summary — your next steps, your holdups — is private by construction. There is no code path that carries it out.
+**Private until you say otherwise.** Nothing reaches the public feed unless a person marked that project public, and what reaches it is only the fields declared public. The state-summary — your next steps, your holdups — is private by construction. Of all of it, only the stage crosses, reduced to one of three words.
 
 **The record is the files.** It keeps no database and no account, and it runs no server beyond your own machine. The per-project files are the record, and the aggregate is a view composed from them on request. Delete the aggregate and nothing is lost.
 
