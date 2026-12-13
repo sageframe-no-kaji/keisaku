@@ -142,7 +142,10 @@ def test_the_page_renders_companion_lines_after_their_parent(project_page: str) 
     site = _shade(project_page, "site")
     assert site.startswith('<details class="shade companion alt" id="w-site"')
     assert 'data-parent="app"' in site and "data-fam" not in site
-    assert '<span class="via">↳</span>Site<span class="rolechip">sales</span>' in site
+    assert (
+        '<span class="via">↳</span><span class="nm">Site</span><span class="rolechip">sales</span>'
+        in site
+    )
     assert "companion of app (sales)" in site
     about = _shade(project_page, "about")
     assert 'class="shade companion"' in about and 'data-fam="fam"' in about
@@ -313,7 +316,8 @@ def test_projects_starts_in_view_and_reads_again_in_the_chosen_mode(
         assert (
             'id="reread-mode" type="hidden" name="mode" value="edit" disabled' in page
         ) != editing
-        assert ('href="/desk" data-edit-only hidden' in page) != editing
+        # The navigation is the same in both modes and on every page.
+        assert '<a href="/desk">Bulk edit</a>' in page
 
 
 def test_the_index_has_one_form_per_project(body: tuple[TestClient, Path]) -> None:

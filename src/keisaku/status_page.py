@@ -386,30 +386,57 @@ def drift_count(drift: Mapping[str, list[str]]) -> int:
 @dataclass(frozen=True)
 class Column:
     """One column of the list: its cell class, heading, sort type, width,
-    and an optional tooltip for the heading."""
+    an optional tooltip for the heading, and its share of the second row
+    when the list is narrow and every cell but the name and Next moves
+    there (`narrow`, a grid track)."""
 
     key: str
     heading: str
     sort: Literal["text", "number", "flag"]
     width: str
     title: str = ""
+    narrow: str = "minmax(0,1fr)"
 
 
 def columns(levels: PageLevels) -> list[Column]:
-    """The list's columns. Type and door appear only when declared."""
-    cols = [Column("name", "Project", "text", "minmax(0,1.2fr)")]
+    """The list's columns. Type and door appear only when declared. A fixed
+    width is wide enough for its heading and the heading's sort arrow."""
+    cols = [Column("name", "Project", "text", "minmax(0,1.6fr)")]
     if levels.types:
-        cols.append(Column("type", levels.word("type"), "text", "5.5rem"))
+        cols.append(Column("type", levels.word("type"), "text", "5.5rem", narrow="minmax(0,1.2fr)"))
     cols += [
-        Column("stage", "Stage", "number", "6.3rem"),
-        Column("state", "State", "number", "3rem", "days since the state memory last changed"),
-        Column("repo", "Repo", "number", "3rem", "days since the repository last moved"),
-        Column("blocked", "Blocked", "flag", "4.2rem"),
-        Column("stale", "Stale", "flag", "3rem"),
-        Column("next", "Next", "text", "minmax(0,1.8fr)"),
+        # The stage's chip is the widest short value: it gets the most room.
+        Column("stage", "Stage", "number", "6.3rem", narrow="minmax(0,2fr)"),
+        Column(
+            "state",
+            "State",
+            "number",
+            "4rem",
+            "days since the state memory last changed",
+            narrow="minmax(0,.9fr)",
+        ),
+        Column(
+            "repo",
+            "Repo",
+            "number",
+            "3.8rem",
+            "days since the repository last moved",
+            narrow="minmax(0,.9fr)",
+        ),
+        Column("blocked", "Blocked", "flag", "5.4rem", narrow="minmax(0,1.3fr)"),
+        Column("stale", "Stale", "flag", "4rem", narrow="minmax(0,1.1fr)"),
+        Column("next", "Next", "text", "minmax(0,1.6fr)"),
     ]
     if levels.doors:
-        cols.append(Column("door", levels.word("door"), "number", "minmax(4.5rem,.9fr)"))
+        cols.append(
+            Column(
+                "door",
+                levels.word("door"),
+                "number",
+                "minmax(4.5rem,.7fr)",
+                narrow="minmax(0,1.3fr)",
+            )
+        )
     return cols
 
 
@@ -666,6 +693,7 @@ def render_status_page(
         door_at=group_index(doors),
         columns=cols,
         grid=" ".join(col.width for col in cols),
+        narrow_grid=" ".join(col.narrow for col in cols if col.key not in ("name", "next")),
         age_label=age_label,
         type_of=type_of,
         repo_age_days=partial(repo_age_days, today=today),

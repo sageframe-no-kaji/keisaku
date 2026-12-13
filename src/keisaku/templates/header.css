@@ -1,4 +1,4 @@
-.wrap { max-width:1120px; margin:0 auto; padding:clamp(1.25rem,3vw,2.25rem) clamp(1rem,3vw,2rem) 4rem; }
+.wrap { max-width:1280px; margin:0 auto; padding:clamp(1.25rem,3vw,2.25rem) clamp(1rem,3vw,2rem) 4rem; }
 .app-header { display:flex; align-items:center; flex-wrap:wrap; gap:.6rem 1.5rem;
   padding-bottom:1rem; border-bottom:1px solid var(--border); }
 .app-name { font:600 1.3rem/1.2 var(--mono); letter-spacing:-.02em; white-space:nowrap; }

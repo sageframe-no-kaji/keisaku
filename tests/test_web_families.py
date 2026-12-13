@@ -239,3 +239,15 @@ def test_the_words_come_from_the_labels(manifest: Path) -> None:
         "Range</span>" in c.get("/work/alpha").text
         and "first (summit)" in c.get("/work/alpha").text
     )
+
+
+def test_the_count_line_counts_in_the_singular(tmp_path: Path) -> None:
+    root = project(tmp_path, "solo", stage=None)
+    path = tmp_path / "keisaku.yaml"
+    path.write_text(
+        f"version: 1\nprojects:\n  - path: {root}\n"
+        "families:\n  - id: one\n    name: One\n    members: []\n",
+        encoding="utf-8",
+    )
+    text = client(path).get("/families").text
+    assert "<b>1</b> family · <b>1</b> project in no family · 1 project</p>" in text

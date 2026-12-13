@@ -58,6 +58,7 @@
     .panel { border:1px solid var(--border); border-radius:12px; background:var(--surface); padding:1.1rem 1.2rem; }
     .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:1rem 1.4rem; }
     .field { display:flex; flex-direction:column; gap:.3rem; }
+    .field > input[type=checkbox] { align-self:flex-start; }
     .field > .k { font-size:.66rem; text-transform:uppercase; letter-spacing:.06em; color:var(--faint); }
     .field .ro { font-size:.9rem; color:var(--muted); font-family:var(--mono); }
     .inp { font:inherit; font-size:.86rem; color:var(--text); background:var(--ground); border:1px solid var(--border);
@@ -141,8 +142,8 @@
     .desk-tools input[type=search] { max-width:320px; }
     .desk-tools .countline { margin:0; }
     table.desk { min-width:860px; }
-    table.desk td { vertical-align:middle; padding:.45rem .7rem; }
-    table.desk thead th { padding:.7rem; }
+    table.desk td { vertical-align:middle; padding:.45rem .5rem; }
+    table.desk thead th { padding:.7rem .5rem; }
     table.desk thead th a { color:inherit; text-decoration:none; }
     table.desk thead th a:hover { color:var(--accent); }
     table.desk thead th.on a { color:var(--accent); }
@@ -151,11 +152,33 @@
     .missing { margin-top:2rem; }
     table.desk .inp { padding:.28rem .45rem; font-size:.82rem; }
     table.desk input[type=number] { width:4.6rem; }
-    table.desk select.sel-avail { min-width:7.6rem; }
-    table.desk select.sel-door { min-width:11rem; }
-    table.desk select.sel-prod { min-width:12rem; }
+    table.desk select.sel-avail { min-width:7rem; }
+    table.desk select.sel-door { min-width:8.5rem; }
+    table.desk select.sel-prod { min-width:10rem; }
+    table.desk select.inp { width:auto; max-width:100%; }
+    /* Where the table cannot fit, each project becomes a card of labelled
+       fields; the headings stay as the sort links. */
+    @media (max-width:1240px) {
+      .desk-page .tbl-wrap { overflow:visible; border:0; background:none; }
+      table.desk, table.desk thead, table.desk tbody { display:block; min-width:0; }
+      table.desk thead tr { display:flex; flex-wrap:wrap; gap:.2rem .3rem; border:0; margin-bottom:.6rem; }
+      table.desk thead th { padding:.2rem .45rem; border:1px solid var(--border); border-radius:6px;
+        background:var(--surface); }
+      table.desk thead th:last-child { display:none; }
+      table.desk tbody { display:grid; gap:.75rem; grid-template-columns:repeat(auto-fill,minmax(min(100%,21rem),1fr)); }
+      table.desk tbody tr { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.55rem .9rem;
+        padding:.8rem .9rem; border:1px solid var(--border); border-radius:12px; background:var(--surface); }
+      table.desk tbody tr:last-child { border-bottom:1px solid var(--border); }
+      table.desk td { display:flex; flex-direction:column; align-items:flex-start; gap:.2rem; min-width:0; padding:0; }
+      table.desk td[data-label]::before { content:attr(data-label); font-size:.62rem; text-transform:uppercase;
+        letter-spacing:.06em; color:var(--faint); font-family:var(--sans); }
+      table.desk td.nm, table.desk td[colspan], table.desk td.st { grid-column:1 / -1; }
+      table.desk td.nm { flex-direction:row; align-items:baseline; }
+      table.desk td.st:empty { display:none; }
+      table.desk select.sel-avail, table.desk select.sel-door, table.desk select.sel-prod { min-width:0; }
+    }
     table.desk input[type=checkbox] { width:1.05rem; height:1.05rem; accent-color:var(--accent); cursor:pointer; }
-    td.st { min-width:5.5rem; font-size:.74rem; }
+    td.st { min-width:4.5rem; font-size:.74rem; }
     .flash { color:var(--accent); font-weight:600; animation:flash 2.2s ease forwards; }
     @keyframes flash { 0%{opacity:0;} 10%{opacity:1;} 70%{opacity:1;} 100%{opacity:0;} }
     @media (prefers-reduced-motion: reduce){ .flash { animation:none; } }
@@ -163,7 +186,7 @@
     .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
   </style>
 </head>
-<body>
+<body class="{% block body_class %}{% endblock %}">
   <div class="wrap">
     {% with location = request.url.path %}
     {% include "_header.html" %}

@@ -6,7 +6,7 @@
 {% set lead = levels.lower('lead') %}
 {% if saved %}<div class="toast" role="status">saved ✓ {{ saved }}</div>{% endif %}
 {% if error %}<div class="refusal" role="alert"><b>Not saved.</b> {{ error }}</div>{% endif %}
-<p class="countline"><b>{{ cards|length }}</b> {{ levels.words('family')|lower }} · <b>{{ unfamilied|length }}</b> projects in no {{ family }} · {{ projects_count }} projects</p>
+<p class="countline"><b>{{ cards|length }}</b> {{ (levels.word('family') if cards|length == 1 else levels.words('family'))|lower }} · <b>{{ unfamilied|length }}</b> project{{ '' if unfamilied|length == 1 else 's' }} in no {{ family }} · {{ projects_count }} project{{ '' if projects_count == 1 else 's' }}</p>
 
 <div class="fam-grid">
 {% for c in cards %}

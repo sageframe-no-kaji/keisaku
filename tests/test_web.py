@@ -53,7 +53,10 @@ def test_detail_renders_facts_relationships_and_the_holdup(app_client: TestClien
     r = app_client.get("/work/lantern")
     assert r.status_code == 200
     assert "shipped" in r.text and "others" in r.text
-    assert "BLOCKED: waiting on wick" in r.text and "<b>blocked:</b>" in r.text
+    assert "BLOCKED: waiting on wick" in r.text
+    holdup = r.text.split('<p class="prose blocked"', 1)[1].split("</p>", 1)[0]
+    assert holdup.lower().count("blocked") == 1  # the holdup's own BLOCKED:, once
+    assert "blocked:</b>" not in r.text  # the word is not repeated as a label
     assert 'href="/work/wick"' in r.text
     assert "pill-live" in r.text  # shipped, used by others, in dev: in production
     assert 'href="/work/lantern/stop-tracking"' in r.text

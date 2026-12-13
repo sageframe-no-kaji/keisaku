@@ -47,7 +47,8 @@
 .work-row > .shade { min-width:0; }
 .work-row .line { background:transparent; border:0; }
 .work-row .body { position:static; }
-/* The columns come from the page (--cols, --meta): type and door appear only when declared. */
+/* The columns come from the page (--cols, and --meta-cols for the narrow second row): type and
+   door appear only when declared. */
 .cols { min-width:0; grid-template-columns:var(--cols); }
 #head { margin-right:var(--stone-col); }
 .line { height:46px; align-items:center; }
@@ -78,7 +79,7 @@
 }
 @container (max-width:850px) {
   /* Keep the name and Next on line one, every other cell on the line below. */
-  .cols { grid-template-columns:repeat(var(--meta),minmax(0,1fr));
+  .cols { grid-template-columns:var(--meta-cols,repeat(var(--meta),minmax(0,1fr)));
     grid-template-rows:auto auto; align-content:center; column-gap:.4rem; padding-inline:.55rem; }
   .cols > .c-name { grid-column:1/4; grid-row:1; }
   .cols > .c-next { grid-column:4/-1; grid-row:1; }
@@ -86,9 +87,12 @@
   .line { padding-block:0; }
   .line .name, .line .next { font-size:.86rem; line-height:1.4; }
   .line .next { color:var(--muted); }
-  .line .chip, .line :is(.type,.flag,.age) { font-size:.68rem; }
+  .line .chip, .line :is(.type,.flag,.age,.door) { font-size:.68rem; }
   .head { padding-block:.2rem; }
   .head button { padding:.15rem 0; font-size:.64rem; }
+  /* Only the sorted column keeps its arrow: the headings need the room. */
+  .js .head :not([data-sort]) > button::after { content:none; }
+  .line .chip { max-width:100%; overflow:hidden; text-overflow:ellipsis; letter-spacing:.02em; }
 }
 @media (max-width:740px) {
   #pane-shell, .chain-visible #pane-shell { position:absolute; inset:0; z-index:5; width:100%;
@@ -102,15 +106,26 @@
 @media (prefers-reduced-motion:reduce) {
   #workspace #pane-shell { transition:none; }
 }
-@media (max-width:740px) {
-  @container (max-width:440px) {
-    .cols { grid-template-columns:repeat(6,minmax(0,1fr)); row-gap:1px; }
-    .cols > :not(.c-name):not(.c-next):not(.c-door) { grid-column:span 2; grid-row:auto; }
-    .cols > .c-door { grid-column:1/-1; grid-row:4; }
-    .line { height:78px; }
-    .chain-button { margin-top:8px; }
-    .head button { font-size:.67rem; }
-  }
+/* The narrowest list, on a phone or beside a wide chain pane: three short
+   cells to a row under the name and Next, the door on a row of its own. */
+@container (max-width:460px) {
+  .cols { grid-template-columns:repeat(6,minmax(0,1fr)); row-gap:1px; }
+  .cols > :not(.c-name):not(.c-next):not(.c-door) { grid-column:span 2; grid-row:auto; }
+  /* As specific as the rule above that puts every other cell on row 2. */
+  .cols > :not(.c-name):not(.c-next).c-door { grid-column:1/-1; grid-row:4; }
+  .line .door { color:var(--muted); }
+  .line { height:auto; min-height:78px; padding-block:.3rem; }
+  .chain-button { margin-top:8px; }
+  .head button { font-size:.67rem; }
+}
+/* Where the name has least room (the narrowest list, and a one-row list
+   just too wide for two rows), a companion's role chip gives way to the
+   name. The role is still in the line's text when it opens. */
+@container (max-width:460px) {
+  .line .name > .rolechip { display:none; }
+}
+@container (min-width:851px) and (max-width:1150px) {
+  .line .name > .rolechip { display:none; }
 }
 .inline-disclosure { display:none; }
 .chain-visible .work-row { grid-template-columns:1.65rem minmax(0,1fr) var(--stone-col); }

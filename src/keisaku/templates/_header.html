@@ -2,7 +2,7 @@
   <span class="app-name">警策 keisaku</span>
   <nav class="app-nav" aria-label="keisaku">
     {% for href, label in [('/', 'Projects'), ('/desk', 'Bulk edit'), ('/families', levels.words('family'))] %}
-    <a href="{{ href }}"{% if location == href %} aria-current="page"{% endif %}{% if location == '/' and href == '/desk' %} data-edit-only{% if not edit_mode %} hidden{% endif %}{% endif %}>{{ label }}</a>
+    <a href="{{ href }}"{% if location == href or (href == '/' and location.startswith('/work/')) %} aria-current="page"{% endif %}>{{ label }}</a>
     {% endfor %}
   </nav>
   <div class="app-actions">

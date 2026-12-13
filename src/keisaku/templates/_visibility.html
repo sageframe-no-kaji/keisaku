@@ -6,7 +6,7 @@
 {% macro visibility_select(selected, name, work_name, endpoint, companion=None, target=None) -%}
 <select class="inp" name="{{ name }}" aria-label="{{ work_name }} visibility"
   {% if companion %}disabled title="A {{ levels.lower('companion') }} is shown through {{ companion }}"{% else %}hx-post="{{ endpoint }}" hx-trigger="change" hx-vals='{"field":"visibility"}'{% if target %} hx-target="{{ target }}" hx-swap="innerHTML"{% endif %}{% endif %}>
-  {% if companion %}<option selected>Shown through {{ companion }}</option>{% else %}
+  {% if companion %}<option selected>Via {{ companion }}</option>{% else %}
   {% for value, label in [('private', 'Private'), ('public', 'Public')] %}
   <option value="{{ value }}"{{ ' selected' if selected == value else '' }}>{{ label }}</option>
   {% endfor %}

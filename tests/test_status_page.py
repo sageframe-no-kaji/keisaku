@@ -532,7 +532,7 @@ def test_the_column_headings_are_sortable_and_carry_the_grid(page: str) -> None:
         ("days since the state memory last changed", "State"),
         ("days since the repository last moved", "Repo"),
     ]
-    assert 'style="--cols:minmax(0,1.2fr) 5.5rem 6.3rem' in page and "--meta:6" in page
+    assert 'style="--cols:minmax(0,1.6fr) 5.5rem 6.3rem' in page and "--meta:6" in page
     assert _list(page).index('id="head"') < _list(page).index("<details")
 
 
@@ -540,7 +540,10 @@ def test_every_closed_line_has_one_cell_per_column(page: str) -> None:
     for work_id, shade in _shades(page).items():
         cells = _cells(shade)
         assert len(cells) == 8, (work_id, cells)
-        assert cells[0] == f'<span class="name c-name">{_escaped(WORKS[work_id]["name"])}</span>'
+        assert cells[0] == (
+            f'<span class="name c-name"><span class="nm">{_escaped(WORKS[work_id]["name"])}'
+            "</span></span>"
+        )
         first = type_of(WORKS[work_id])
         assert cells[1] == f'<span class="type c-type">{TYPES[first] if first else "—"}</span>'
         assert cells[7].startswith('<span class="next c-next"'), work_id
@@ -783,7 +786,7 @@ def test_the_page_loads_its_script_library_from_the_dashboard_itself(page: str) 
 
 
 def test_name_renders_as_written(page: str) -> None:
-    assert '<span class="name c-name">警策 keisaku</span>' in page
+    assert '<span class="name c-name"><span class="nm">警策 keisaku</span></span>' in page
 
 
 def test_title_header_and_footer(page: str) -> None:
@@ -794,6 +797,14 @@ def test_title_header_and_footer(page: str) -> None:
         '<span class="s">1 stale</span></p>'
     ) in page
     assert "<footer>read 2026-11-16T10:30:00 · 12 projects · 3 drift items</footer>" in page
+
+
+def test_the_footer_counts_one_in_the_singular() -> None:
+    envelope = _envelope()
+    envelope["works"] = envelope["works"][:1]
+    envelope["drift"] = {"missing": ["missing-state-file: x"], "stale": [], "contract_flags": []}
+    html = render_status_page(envelope, levels=LEVELS)
+    assert "<footer>read 2026-11-16T10:30:00 · 1 project · 1 drift item</footer>" in html
 
 
 class _Structure(HTMLParser):

@@ -34,7 +34,8 @@
   </div>
   {% if work.state and (work.state.next or work.state.holdup) %}
   <div style="margin-top:1rem;border-top:1px solid var(--border);padding-top:.9rem;">
-    {% if work.state.holdup %}<p class="prose {{ 'blocked' if blocked else 'holdup' }}" style="margin:0 0 .4rem;"><b>{{ 'blocked' if blocked else 'holdup' }}:</b> {{ work.state.holdup }}</p>{% endif %}
+    {# A blocked holdup already begins with BLOCKED, so the label is the same for every holdup. #}
+    {% if work.state.holdup %}<div style="color:var(--faint);text-transform:uppercase;font-size:.68rem;letter-spacing:.06em;">holdup</div><p class="prose {{ 'blocked' if blocked else 'holdup' }}" style="margin:.2rem 0 .7rem;">{{ work.state.holdup }}</p>{% endif %}
     {% if work.state.next %}<div style="color:var(--faint);text-transform:uppercase;font-size:.68rem;letter-spacing:.06em;">next</div><div class="nextbox">{{ work.state.next }}</div>{% endif %}
     {% if work.state.as_of %}<div style="margin-top:.5rem;font-size:.68rem;color:var(--faint);font-family:var(--mono);">as of {{ work.state.as_of }}</div>{% endif %}
   </div>

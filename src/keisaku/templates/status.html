@@ -74,6 +74,11 @@ summary:hover .line { background:var(--surface-2); }
 details[open] > summary .line { background:var(--accent-soft); }
 .line > span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .line .name { font-weight:600; }
+/* The name is what gives way when the cell is narrow: the companion's role,
+   its family and its note keep their whole width. */
+.line > .name { display:flex; align-items:baseline; }
+.line .name .nm { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.line .name > :is(.via, .rolechip, .fam, .note) { flex:none; }
 .line .name::before { content:"\25B8"; display:inline-block; width:1rem; color:var(--faint); font-weight:400; }
 details[open] > summary .name::before { content:"\25BE"; color:var(--accent); }
 .line .type { font-family:var(--mono); font-size:.78rem; color:var(--muted); }
@@ -137,8 +142,6 @@ footer { margin-top:2.5rem; padding-top:1rem; border-top:1px solid var(--border)
   font-family:var(--mono); font-size:.72rem; color:var(--faint); }
 {% include "chain.css" %}
 {% include "classification.css" %}
-{% include "chain.css" %}
-{% include "classification.css" %}
 </style>
 </head>
 {% macro age(row) %}<span class="age"{% if row['as_of'] %} title="as of {{ row['as_of'] }}{% if row['age_days'] is not none %} · {{ row['age_days'] }} day{{ '' if row['age_days'] == 1 else 's' }}{% endif %}"{% endif %}>{{ age_label(row['age_days']) }}</span>{% endmacro %}
@@ -177,7 +180,7 @@ footer { margin-top:2.5rem; padding-top:1rem; border-top:1px solid var(--border)
 </div>
 </div>
 <main>
-<div class="list" id="list" style="--cols:{{ grid }};--meta:{{ columns | length - 2 }}">
+<div class="list" id="list" style="--cols:{{ grid }};--meta:{{ columns | length - 2 }};--meta-cols:{{ narrow_grid }}">
 <div class="cols head" id="head">
 {% for col in columns %}
 <span class="c-{{ col.key }}" data-type="{{ col.sort }}"><button type="button"{% if col.title %} title="{{ col.title }}"{% endif %}>{{ col.heading }}</button></span>
@@ -200,7 +203,7 @@ footer { margin-top:2.5rem; padding-top:1rem; border-top:1px solid var(--border)
 <div class="work-row">
 <details class="shade{{ ' companion' if row['companion_of'] else '' }}{{ ' alt' if stripe[row['id']] else '' }}" id="w-{{ row['id'] }}" data-id="{{ row['id'] }}" data-rank="{{ loop.index0 }}"{% if families %} data-gf="{{ family_at[row['id']] }}"{% endif %}{% if types %} data-gt="{{ type_at[row['id']] }}"{% endif %}{% if doors %} data-gd="{{ door_at[row['id']] }}"{% endif %} data-q="{{ search_text(row) }}"{% if nest %} data-parent="{{ row['companion_of'] }}"{% endif %}{% if fam %} data-fam="{{ fam }}"{% endif %}>
 <summary><span class="cols line">
-<span class="name c-name">{% if nest %}<span class="via">↳</span>{% endif %}{{ row['name'] }}{% if row['role'] %}<span class="rolechip">{{ row['role'] }}</span>{% endif %}{% if fam %}<span class="fam">↳ {{ row['family_name'] or fam }}</span>{% endif %}{% if note %}<span class="note">{{ note }}</span>{% endif %}</span>
+<span class="name c-name">{% if nest %}<span class="via">↳</span>{% endif %}<span class="nm">{{ row['name'] }}</span>{% if row['role'] %}<span class="rolechip">{{ row['role'] }}</span>{% endif %}{% if fam %}<span class="fam">↳ {{ row['family_name'] or fam }}</span>{% endif %}{% if note %}<span class="note">{{ note }}</span>{% endif %}</span>
 {% if types %}
 <span class="type c-type">{{ levels.types.get(type_of(row), type_of(row)) if type_of(row) else '—' }}</span>
 {% endif %}
@@ -259,7 +262,7 @@ footer { margin-top:2.5rem; padding-top:1rem; border-top:1px solid var(--border)
 </ul>
 </details>
 </main>
-<footer>read {{ generated_at }} · {{ work_count }} projects · {{ drift_items }} drift items</footer>
+<footer>read {{ generated_at }} · {{ work_count }} project{{ '' if work_count == 1 else 's' }} · {{ drift_items }} drift item{{ '' if drift_items == 1 else 's' }}</footer>
 </div></div>
 <div id="pane-shell" inert aria-hidden="true">
   <div id="chain-splitter" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="chain-pane" aria-label="Resize the Ho chain pane" title="Drag to resize · Left and Right arrows"></div>

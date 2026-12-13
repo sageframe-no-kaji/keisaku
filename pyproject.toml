@@ -53,6 +53,13 @@ dev = [
     "types-pyyaml>=6.0.12.20260518",
     "httpx>=0.27",  # FastAPI TestClient transport (dashboard tests)
 ]
+# The README's screenshots and the browser tests: scripts/capture_screenshots.py
+# drives the installed Chrome through Playwright (no browser is downloaded).
+# Kept out of `dev` so the default install stays small.
+screenshots = [
+    "keisaku[server]",
+    "playwright>=1.66.0",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/keisaku"]
@@ -64,7 +71,7 @@ packages = ["src/keisaku"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
-src = ["src", "tests"]
+src = ["src", "tests", "scripts"]
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "B", "UP", "N", "RUF", "SIM"]
@@ -75,6 +82,9 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["B011"]  # allow `assert False` in tests
+# The demo projects' documents, written as their authors would write them:
+# a Markdown table row cannot wrap.
+"scripts/demo_projects.py" = ["E501"]
 
 [tool.ruff.format]
 quote-style = "double"
@@ -87,15 +97,16 @@ indent-style = "space"
 [tool.mypy]
 python_version = "3.11"
 strict = true
-files = ["src", "tests"]
+files = ["src", "tests", "scripts"]
 # The pydantic plugin teaches mypy the
 # synthesized model constructors, aliases, and validators.
 plugins = ["pydantic.mypy"]
 # The pre-commit mypy hook runs in an isolated env where the keisaku package
 # isn't installed; mypy_path lets a tests-only commit still resolve imports.
 # tests/ rides along so cross-test helper imports
-# resolve the same way pytest's rootdir insertion resolves them.
-mypy_path = "src:tests"
+# resolve the same way pytest's rootdir insertion resolves them, and scripts/
+# so the screenshot script and the browser tests find the demo builder.
+mypy_path = "src:tests:scripts"
 explicit_package_bases = true
 warn_return_any = true
 warn_unused_configs = true
@@ -108,12 +119,22 @@ warn_unused_ignores = true
 warn_no_return = true
 strict_equality = true
 
+[[tool.mypy.overrides]]
+# Playwright is in the optional screenshots group, not in `dev` or the
+# pre-commit hook's environment. Where it is installed it is type-checked
+# with its own annotations; where it is not, its imports are Any.
+module = ["playwright", "playwright.*"]
+ignore_missing_imports = true
+
 # ────────────────────────────────────────────────────────────────────────
 # pytest + coverage
 # ────────────────────────────────────────────────────────────────────────
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# scripts/ holds the demo builder and the screenshot script, which the
+# browser tests drive.
+pythonpath = ["scripts"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
@@ -124,6 +145,9 @@ addopts = [
     "--cov-report=html",
     "--cov-fail-under=90",
     "--strict-markers",
+    # The browser tests (tests/test_browser.py) need Chrome and the
+    # screenshots group: `uv run --group screenshots pytest -m slow --no-cov`.
+    "-m", "not slow",
 ]
 markers = [
     "slow: marks tests as slow (deselect with -m 'not slow')",

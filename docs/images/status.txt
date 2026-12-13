@@ -1,0 +1,13 @@
+project         stage       headline                                                  as of
+trackfold       beta        ho-06: finish the FIT developer-field reader (two watch…  2026-11-18
+trackfold-docs  dev         ho-03: the cookbook.                                      2026-11-13
+   ! holdup: Search covers the guide but not the API pages yet; that is ho-04.
+routecut        dev         ho-04: privacy zones.                                     2026-08-21
+coop-pantry     dev         Once the board has answered, finish ho-04 with the chos…  2026-11-09
+  !! BLOCKED: the co-op board decides on 3 December whether members' email addresses may be kept on a hosted database. Sign-in (ho-04) cannot be finished until then.
+birdtally       kamae       Write the system design.                                  2026-11-19
+   ! holdup: Walk a survey with the club before designing the sheet; the next one is 6 December.
+tillroll        production  ho-09: read the new bank's CSV export before the old ac…  2026-10-03
+   ! holdup: The nightly run missed 14 October when the server rebooted for updates; add a catch-up run at start before trusting October's report.
+! stale: routecut (as_of 2026-08-21 < last_updated 2026-11-14)
+6 project(s) · 5 edge(s) · 1 drift item(s) · read in 0.13s
