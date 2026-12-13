@@ -111,7 +111,7 @@ _RECORD_KEYS = frozenset(WorkRecord.model_fields) | frozenset(
 )
 
 
-def _rewrite_problem(work: Any) -> str | None:
+def rewrite_problem(work: Any) -> str | None:
     """Why rewriting a raw record would lose or change part of it, or None:
     it is not a record, it does not validate (a value of the wrong type or
     shape at any level, an incomplete `_keisaku`), or it carries a key the
@@ -133,14 +133,14 @@ def _rewrite_problem(work: Any) -> str | None:
 def read_state_for_rewrite(path: Path) -> dict[str, Any] | None:
     """`read_state_file` for a writer that will replace the file: also
     checks every record in it is one keisaku can carry through a rewrite
-    unchanged (`_rewrite_problem`). A file that is not is someone's
+    unchanged (`rewrite_problem`). A file that is not is someone's
     judgments in a shape keisaku cannot read whole, so it raises
     StateFileError and the writer leaves it as it is. A reader that only
     reads uses `read_state_file`, which keeps the valid records beside an
     invalid one."""
     envelope = read_state_file(path)
     for work in (envelope or {}).get("works") or []:
-        if (problem := _rewrite_problem(work)) is not None:
+        if (problem := rewrite_problem(work)) is not None:
             raise StateFileError(path, problem)
     return envelope
 

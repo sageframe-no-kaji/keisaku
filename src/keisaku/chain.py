@@ -2,7 +2,8 @@
 
 A Ho project keeps its planning in a process folder: the seed (Kamae 1), the
 system design (2), the ho overview (4), the State Memory (6), one document per
-ho under `hos/`, and agent task specs under `agent-tasks/`. The README is
+ho under `hos/` (or, in an older layout, at the top of the folder), and agent
+task specs under `agent-tasks/`. The README is
 Kamae 3. `read_chain` inventories that folder for the dashboard's chain pane
 and returns paths relative to the project's root, never absolute ones, so the
 inventory can be written into a projection without naming a machine.
@@ -39,6 +40,7 @@ from keisaku.manifest import ProjectEntry
 _ADDRESS = r"[0-9]+(?:\.[0-9]+)*x?"
 _HO_FILE = re.compile(rf"ho-({_ADDRESS})(?:-|\.md$)", re.I)
 _TASK_FILE = re.compile(rf"ho-({_ADDRESS})-at-([0-9]+)(?:-|\.md$)", re.I)
+_TASK_ADDRESS = re.compile(rf"ho-({_ADDRESS})-at-([0-9]+)", re.I)
 _PLAN_HEADING = re.compile(rf"^### [Hh]o-({_ADDRESS})\s*[—\u2013:]\s*(.+)$")
 _INLINE_TASK = re.compile(
     rf"^(?:#{{2,5}}\s+|\d+\.\s+\*\*\[?)(?:Ho-({_ADDRESS})-)?AT-(\d+)"
@@ -280,7 +282,9 @@ _Slots = dict[tuple[tuple[int, ...], bool], dict[str, Any]]
 
 
 def _read_hos(root: Path, process: Path, slots: _Slots, issues: list[str]) -> None:
-    for path in _files(root, process / "hos", "*.md"):
+    # `hos/` is where ho documents live; a project laid out before that kept
+    # them at the top of the process folder, and both are read.
+    for path in [*_files(root, process / "hos", "*.md"), *_files(root, process, "ho-*.md")]:
         name = _HO_FILE.match(path.name)
         if not name:
             continue
@@ -292,7 +296,8 @@ def _read_hos(root: Path, process: Path, slots: _Slots, issues: list[str]) -> No
             continue
         if meta.get("type") not in (None, "ho-document", "ho"):
             continue  # findings, reviews and other documents kept beside the hos
-        addr = str(meta.get("ho") or name[1]).lower()
+        # `ho: ho-02` names the same ho as `ho: "02"`.
+        addr = str(meta.get("ho") or name[1]).lower().removeprefix("ho-")
         if not re.fullmatch(_ADDRESS, addr):
             issues.append(f"Unrecognized ho identifier in {relative}.")
             continue
@@ -321,7 +326,20 @@ def _read_tasks(root: Path, process: Path, slots: _Slots, issues: list[str]) -> 
             issues.append(f"Could not inspect {relative}.")
             continue
         declared_parent = _scalar(meta, "parent-ho")
+        if declared_parent:
+            declared_parent = declared_parent.lower().removeprefix("ho-")
         declared_number = _scalar(meta, "task")
+        whole = _TASK_ADDRESS.fullmatch(declared_number or "")
+        if whole:
+            # `task:` holding the whole address (`Ho-02-AT-01`) rather than
+            # the number alone declares the parent as well.
+            if declared_parent and (
+                not re.fullmatch(_ADDRESS, declared_parent)
+                or _key(declared_parent) != _key(whole[1].lower())
+            ):
+                issues.append(f"Conflicting parent for {relative}.")
+                continue
+            declared_parent, declared_number = whole[1].lower(), whole[2]
         if match:
             addr, num = match.groups()
             if declared_parent and (
@@ -378,6 +396,12 @@ def read_chain(entry: ProjectEntry) -> dict[str, Any]:
     try:
         process = process_root(root, entry)
         source_known = _local(root, process) and process.is_dir()
+        if process.name == _PRIVATE and not process.exists() and (root / _PUBLIC).is_dir():
+            issues.append(
+                f"This project keeps its process documents in {_PRIVATE}/, which this copy "
+                f"does not have. Its {_PUBLIC}/ is a published derivative and is not read "
+                "as the chain."
+            )
         docs = _documents(root, process, entry, issues)
         plan = docs["K4"]
         if plan:

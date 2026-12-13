@@ -79,7 +79,7 @@
       <select id="f-inprod" class="inp" name="value" {{ post|safe }} hx-vals='{"field":"in_production"}'>
         <option value="true" {{ 'selected' if work.in_production == true }}>in production</option>
         <option value="false" {{ 'selected' if work.in_production == false }}>not in production</option>
-        <option value="">automatic (from usage and stage)</option>
+        <option value="" {{ 'selected' if work.in_production is none }}>automatic (from usage and stage)</option>
       </select></div>
 
     <div class="field"><label class="k" for="f-imp">Importance</label>

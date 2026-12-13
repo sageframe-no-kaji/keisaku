@@ -257,6 +257,23 @@ def _last_commit_date(repo_root: Path, file: Path) -> str | None:
     return result.stdout.strip() or None
 
 
+def _has_uncommitted_changes(repo_root: Path, file: Path) -> bool:
+    """Whether git reports `file` as changed since its last commit. When git
+    cannot answer, True: the mtime is then the only evidence of an edit."""
+    try:
+        result = subprocess.run(
+            ["git", "status", "--porcelain", "--", str(file.relative_to(repo_root))],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            check=True,
+        )
+    except (subprocess.CalledProcessError, FileNotFoundError, ValueError):
+        return True
+    return bool(result.stdout.strip())
+
+
 def _mtime_date(file: Path) -> str | None:
     """The file's filesystem mtime as an ISO date; None when it cannot be stat'd."""
     try:
@@ -266,18 +283,24 @@ def _mtime_date(file: Path) -> str | None:
 
 
 def _contract_as_of(repo_root: Path, file: Path) -> tuple[str | None, list[str]]:
-    """C9: the newer of the contract file's last commit date and its mtime
-    date; either alone when the other is absent; None when both are.
-    Uncommitted edits are the freshest truth, ignored files and synced copies
-    have no git at all, and ISO dates compare as strings. Returns (as_of,
-    issues): an mtime later than today is flagged `as_of-in-future: <date>`
-    (C11: flag, never clamp) and still flows.
+    """C9: the contract file's last commit date when git holds the file as
+    committed; otherwise the newer of that date and its mtime date, either
+    alone when the other is absent, None when both are. A clean file's mtime
+    is when it was checked out (a fresh clone dates every file today), so it
+    counts only beside uncommitted edits, which are the freshest truth, and
+    for ignored files and synced copies, which have no git at all. ISO dates
+    compare as strings. Returns (as_of, issues): an mtime that counts and is
+    later than today is flagged `as_of-in-future: <date>` (C11: flag, never
+    clamp) and still flows.
     """
+    committed = _last_commit_date(repo_root, file)
+    if committed is not None and not _has_uncommitted_changes(repo_root, file):
+        return committed, []
     mtime = _mtime_date(file)
     issues: list[str] = []
     if mtime is not None and mtime > clock.today().isoformat():
         issues.append(f"as_of-in-future: {mtime}")
-    dates = [d for d in (_last_commit_date(repo_root, file), mtime) if d is not None]
+    dates = [d for d in (committed, mtime) if d is not None]
     return (max(dates) if dates else None), issues
 
 

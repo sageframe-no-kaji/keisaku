@@ -87,6 +87,16 @@ def readme_issue(repo_root: Path) -> str | None:
     return None if _readme_h1(repo_root) else "readme-no-heading"
 
 
+def repo_issues(repo_root: Path) -> list[str]:
+    """This ingest's flags: why the name fell back to the folder's name
+    (`readme_issue`), and `history-shallow` when the repository is a shallow
+    clone, which leaves `created` absent rather than dated at the cut."""
+    issues = [issue] if (issue := readme_issue(repo_root)) is not None else []
+    if _is_shallow(repo_root):
+        issues.append("history-shallow")
+    return issues
+
+
 # ── git-derived dates and identity ───────────────────────────────────────────
 
 
@@ -107,11 +117,20 @@ def _git(repo_root: Path, *args: str) -> str | None:
     return out or None
 
 
+def _is_shallow(repo_root: Path) -> bool:
+    """Whether the repository holds only part of its history."""
+    return _git(repo_root, "rev-parse", "--is-shallow-repository") == "true"
+
+
 def _first_commit(repo_root: Path) -> str | None:
     """The first commit's date: the single deterministic source for `created`.
     A different meaning (first public release, say) is a judgment the override
     holds.
     """
+    # A shallow clone's oldest commit is where the clone was cut, not where
+    # the project began.
+    if _is_shallow(repo_root):
+        return None
     # Scoped to the subtree (`-- .`): for a project that lives in a
     # subdirectory of a larger repository, `created` means when that
     # subdirectory first existed, not when the repository was born. At a
@@ -178,6 +197,20 @@ _LICENSE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
         "MPL-2.0",
     ),
     (re.compile(r"ISC License", re.IGNORECASE), "ISC"),
+    # Creative Commons 4.0, by the licence's own name. Each name is matched
+    # whole (`Attribution` alone is never read off `Attribution-ShareAlike`).
+    *(
+        (re.compile(rf"\b{name}\s+{_version('4.0')}\s+International", re.IGNORECASE), spdx)
+        for name, spdx in (
+            ("Attribution-NonCommercial-NoDerivatives", "CC-BY-NC-ND-4.0"),
+            ("Attribution-NonCommercial-ShareAlike", "CC-BY-NC-SA-4.0"),
+            ("Attribution-NonCommercial", "CC-BY-NC-4.0"),
+            ("Attribution-NoDerivatives", "CC-BY-ND-4.0"),
+            ("Attribution-ShareAlike", "CC-BY-SA-4.0"),
+            ("Attribution", "CC-BY-4.0"),
+        )
+    ),
+    (re.compile(rf"\bCC0\s+{_version('1.0')}\s+Universal", re.IGNORECASE), "CC0-1.0"),
     (re.compile(r"This is free and unencumbered software", re.IGNORECASE), "Unlicense"),
 )
 
@@ -468,9 +501,10 @@ def derive_repo_fields(repo_root: Path) -> dict[str, object]:
     """Derive the cold field set for a project root.
 
     Degrades per source: a missing README falls back to the directory name
-    for `name`; shallow or absent git history yields None for the dates and
-    remote; absent manifests or LICENSE yield None or empty. Nothing here
-    raises on a missing source.
+    for `name`; absent git history yields None for the dates and remote, and
+    a shallow clone None for `created`; absent manifests or LICENSE yield
+    None or empty. Nothing here raises on a missing source. `repo_issues`
+    flags the fallbacks.
     """
     dir_name = repo_root.resolve().name
     tech_stack, tags = derive_tech(repo_root)

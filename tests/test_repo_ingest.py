@@ -6,7 +6,13 @@ from pathlib import Path
 import pytest
 
 from conftest import commit_at, git
-from keisaku.ingest.repo import derive_repo_fields, derive_tech, public_repo_url, readme_issue
+from keisaku.ingest.repo import (
+    derive_repo_fields,
+    derive_tech,
+    public_repo_url,
+    readme_issue,
+    repo_issues,
+)
 
 MIT_TEXT = "MIT License\n\nCopyright (c) 2026\n\nPermission is hereby granted..."
 
@@ -109,6 +115,26 @@ def test_created_is_the_first_commit_date(repo: Path) -> None:
     assert isinstance(created, str) and len(created) == 10
     # Single-commit fixture: first and last coincide.
     assert created == fields["last_updated"]
+
+
+def test_a_shallow_clone_leaves_created_absent_and_says_so(repo: Path, tmp_path: Path) -> None:
+    (repo / "notes.md").write_text("one\n", encoding="utf-8")
+    commit_at(repo, "2026-03-01T12:00:00", "notes.md")
+    (repo / "notes.md").write_text("two\n", encoding="utf-8")
+    commit_at(repo, "2026-04-01T12:00:00", "notes.md")
+    full = tmp_path / "full"
+    shallow = tmp_path / "shallow"
+    subprocess.run(["git", "clone", "-q", f"file://{repo}", str(full)], check=True)
+    subprocess.run(
+        ["git", "clone", "-q", "--depth", "1", f"file://{repo}", str(shallow)], check=True
+    )
+
+    assert derive_repo_fields(full)["created"] == derive_repo_fields(repo)["created"]
+    assert "history-shallow" not in repo_issues(full)
+    fields = derive_repo_fields(shallow)
+    assert fields["created"] is None  # the cut, 2026-04-01, is not when the project began
+    assert fields["last_updated"] == "2026-04-01"  # the newest commits are all there
+    assert repo_issues(shallow) == ["history-shallow"]
 
 
 def test_created_stays_first_as_history_grows(repo: Path) -> None:
@@ -219,6 +245,32 @@ def test_a_versioned_licence_matches_its_whole_version(
 ) -> None:
     (repo / "LICENSE").write_text(f"{title}\n   Version {stated} terms\n", encoding="utf-8")
     assert derive_repo_fields(repo)["license"] == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "spdx"),
+    [
+        (
+            "This work is licensed under the Creative Commons "
+            "Attribution-NonCommercial-NoDerivatives 4.0 International License.",
+            "CC-BY-NC-ND-4.0",
+        ),
+        ("Attribution-NonCommercial-ShareAlike 4.0 International\n\n=====\n", "CC-BY-NC-SA-4.0"),
+        ("Creative Commons Attribution-NonCommercial 4.0 International", "CC-BY-NC-4.0"),
+        ("Creative Commons Attribution-NoDerivatives 4.0 International", "CC-BY-ND-4.0"),
+        ("Licensed under Attribution-ShareAlike 4.0 International.", "CC-BY-SA-4.0"),
+        ("Creative Commons Attribution 4.0 International Public License", "CC-BY-4.0"),
+        ("CC0 1.0 Universal\n\nStatement of Purpose", "CC0-1.0"),
+        ("Creative Commons Attribution-ShareAlike 3.0 Unported", None),  # another version
+        ("Creative Commons Attribution-ShareAlike 4.0.1 International", None),
+        ("Creative Commons Attribution-Sharealike-Plus 4.0 International", None),
+    ],
+)
+def test_creative_commons_licences_by_their_full_name(
+    repo: Path, text: str, spdx: str | None
+) -> None:
+    (repo / "LICENSE").write_text(f"# License\n\n(c) 2026 A. Writer\n\n{text}\n", "utf-8")
+    assert derive_repo_fields(repo)["license"] == spdx
 
 
 def test_unrecognized_license_stays_silent(repo: Path) -> None:

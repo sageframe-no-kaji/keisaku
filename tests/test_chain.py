@@ -94,9 +94,14 @@ def test_an_overview_without_a_roadmap_is_read_from_its_phase_headings(tmp_path:
     doc(root, "x-seed.md")
     doc(root, ".gitignore", "/ho-process-private/\n")
     c = read_chain(ProjectEntry(path=root))
-    # The private folder is declared but absent: the public copy is not read.
+    # The private folder is declared but absent: the public copy is not read,
+    # and the chain says why.
     assert not c["source_known"] and c["docs"]["K1"] is None
     assert c["process"] == "ho-process-private"
+    assert c["issues"] == [
+        "This project keeps its process documents in ho-process-private/, which this copy "
+        "does not have. Its ho-process/ is a published derivative and is not read as the chain."
+    ]
     assert c["docs"]["K3"] == "README.md"
     doc(
         private,
@@ -352,3 +357,62 @@ def test_a_contract_path_outside_the_process_folders_keeps_the_default(tmp_path:
     doc(tmp_path, "ho-process/kamae-6-x-state-memory.md")
     c = read_chain(ProjectEntry(path=tmp_path, contract_path=Path("notes/state.md")))
     assert c["process"] == "ho-process" and c["docs"]["K6"] == "notes/state.md"
+
+
+def test_a_declared_private_folder_with_no_public_one_raises_no_explanation(
+    tmp_path: Path,
+) -> None:
+    doc(tmp_path, ".gitignore", "/ho-process-private/\n")
+    c = read_chain(ProjectEntry(path=tmp_path))
+    assert c["process"] == "ho-process-private" and c["issues"] == []
+
+
+def test_ho_documents_at_the_top_of_the_process_folder_are_read(tmp_path: Path) -> None:
+    process = tmp_path / "ho-process"
+    doc(process, "kamae-1-lamp-seed.md")
+    doc(
+        process,
+        "ho-00-orientation.md",
+        "---\nho: ho-00\nstatus: complete\n---\n# ho-00 — Orientation\n",
+    )
+    doc(process, "ho-01-wiring.md", "---\nstatus: in-progress\n---\n# ho-01 — Wiring\n")
+    doc(process, "hos/ho-02-polish.md", "---\nstatus: draft\n---\n# ho-02 — Polish\n")
+    doc(process, "ho-overview-notes.md", "Not a ho document.\n")
+    c = read_chain(ProjectEntry(path=tmp_path))
+    assert [(h["id"], h["title"], h["status"], h["path"]) for h in c["hos"]] == [
+        ("00", "Orientation", "complete", "ho-process/ho-00-orientation.md"),
+        ("01", "Wiring", "in-progress", "ho-process/ho-01-wiring.md"),
+        ("02", "Polish", "draft", "ho-process/hos/ho-02-polish.md"),
+    ]
+    assert c["issues"] == []
+    doc(process, "ho-02-again.md", "# ho-02 — Again\n")  # one ho in both places
+    c = read_chain(ProjectEntry(path=tmp_path))
+    assert any("Several ho documents identify ho-02" in issue for issue in c["issues"])
+
+
+def test_a_task_that_declares_its_whole_address_is_read(tmp_path: Path) -> None:
+    process = tmp_path / "ho-process"
+    doc(process, "hos/ho-02-chains.md", "# ho-02 — Chains\n")
+    doc(process, "hos/ho-03-later.md", "# ho-03 — Later\n")
+    doc(process, "agent-tasks/Ho-02-AT-01.md", "---\ntask: Ho-02-AT-01\ntitle: Floor\n---\n")
+    doc(process, "agent-tasks/Ho-02-AT-02.md", "---\ntask: ho-02-at-2\n---\n# Second\n")
+    doc(process, "agent-tasks/Ho-02-AT-03.md", "---\ntask: Ho-02-AT-07\n---\n")
+    doc(process, "agent-tasks/Ho-02-AT-04.md", "---\ntask: Ho-03-AT-04\n---\n")
+    doc(process, "agent-tasks/Ho-02-AT-05.md", "---\nparent-ho: '03'\ntask: Ho-02-AT-05\n---\n")
+    doc(process, "agent-tasks/Ho-02-AT-06.md", "---\nparent-ho: Ho-02\ntask: '06'\n---\n# Six\n")
+    doc(process, "agent-tasks/loose.md", "---\ntask: Ho-03-AT-01\ntitle: Loose\n---\n")
+    c = read_chain(ProjectEntry(path=tmp_path))
+    two, three = c["hos"]
+    assert [(t["n"], t["title"]) for t in two["tasks"]] == [
+        ("01", "Floor"),
+        ("02", "Second"),
+        ("06", "Six"),
+    ]
+    assert [(t["n"], t["title"], t["path"]) for t in three["tasks"]] == [
+        ("01", "Loose", "ho-process/agent-tasks/loose.md")
+    ]
+    assert sorted(c["issues"]) == [
+        "Conflicting parent for ho-process/agent-tasks/Ho-02-AT-04.md.",
+        "Conflicting parent for ho-process/agent-tasks/Ho-02-AT-05.md.",
+        "Conflicting task number for ho-process/agent-tasks/Ho-02-AT-03.md.",
+    ]

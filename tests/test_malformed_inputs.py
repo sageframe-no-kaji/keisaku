@@ -209,6 +209,30 @@ def test_a_malformed_state_file_is_reported_and_kept(pair: Path, brk: Break) -> 
     assert "broken" in {record.id for record in live.records}  # served from its derivation
 
 
+def test_a_record_with_a_key_keisaku_does_not_know_is_read_and_flagged_as_stuck(
+    pair: Path,
+) -> None:
+    """Such a record validates, so every read keeps it, but a rewrite would
+    drop the key, so a refresh leaves the file alone. Every read says so,
+    rather than serving a record that will never refresh as if it were
+    current."""
+    broken = pair.parent / "broken"
+    _record(colour="amber", shelf="top")(broken)
+    kept = _state(broken).read_bytes()
+    report = refresh_all(load_manifest(pair))
+    assert [failed for failed, _ in report.failed] == [_state(broken)]
+    assert "has a key keisaku does not know: 'colour', 'shelf'" in report.failed[0][1]
+    assert _state(broken).read_bytes() == kept
+    manifest = load_manifest(pair)
+    for agg in (compose(manifest), compose_live(manifest), compose_status(manifest)):
+        assert [item for item in agg.drift.missing if "broken" in item] == [
+            "unrefreshable-state-file: broken (record 'broken' has a key keisaku does not "
+            "know: 'colour', 'shelf')"
+        ]
+    persisted = compose(manifest)
+    assert [r.importance for r in persisted.records if r.id == "broken"] == [4]
+
+
 @pytest.mark.parametrize("brk", SOURCE_BREAKS.values(), ids=list(SOURCE_BREAKS))
 def test_a_malformed_source_degrades_and_the_refresh_carries_on(pair: Path, brk: Break) -> None:
     brk(pair.parent / "broken")

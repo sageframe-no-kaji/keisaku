@@ -57,11 +57,11 @@ Each row has **twenty-four keys, always present, in this order**. Nulls are allo
 | `last_date` | computed from `last` | The ISO date `last` begins with (after marks are stripped), else the first ISO date in its first sentence; a real calendar date or null. |
 | `next`, `holdup` | the live block | Verbatim. |
 | `blocked` | the live holdup | `true` when its first word is `BLOCKED` (the state-summary contract's rule; a form other than `BLOCKED:` also flags `blocked-wording`), `false` when a block was parsed and it is not, null without a block. |
-| `as_of` | the live block | An ISO date: the newer of the state-summary file's last commit and its modification time. |
+| `as_of` | the live block | An ISO date: the state-summary file's last commit when it has no uncommitted change, else the newer of that commit and its modification time (the state-summary contract's C9). |
 | `age_days` | computed at emit | Whole days from `as_of` to today; null without `as_of`. |
 | `stale` | computed at emit | `as_of` earlier than `last_updated`; null without both. |
 | `last_updated` | the persisted record | The project's last commit, keisaku's bookkeeping excluded (`.keisaku.json`, `metadata/description.md`, the Ho process folders), so `stale` means the product moved after the state-summary block did. |
-| `contract_issues` | the live closeout flags and the persisted others | A list of greppable strings. Besides the state-summary and description contracts' flags, a project whose name fell back to its folder's name carries `readme-missing` (no `README.md`), `readme-unreadable` (not readable as UTF-8 text), or `readme-no-heading` (no `# ` heading). |
+| `contract_issues` | the live closeout flags and the persisted others | A list of greppable strings. Besides the state-summary and description contracts' flags, a project whose name fell back to its folder's name carries `readme-missing` (no `README.md`), `readme-unreadable` (not readable as UTF-8 text), or `readme-no-heading` (no `# ` heading), and a shallow clone carries `history-shallow`, its `created` left absent because its oldest commit is where the clone was cut. |
 
 `age_days`, `stale`, `last_headline`, and `last_date` are never stored anywhere; they are computed when the projection is emitted. `blocked` is a compose-time view and never persisted either.
 

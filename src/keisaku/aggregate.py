@@ -68,6 +68,7 @@ from keisaku.statefile import (
     StateFileError,
     read_state_file,
     read_works,
+    rewrite_problem,
     state_file_path,
 )
 
@@ -249,6 +250,12 @@ def valid_works(
         except ValidationError:
             name = raw.get("id", "?") if isinstance(raw, dict) else "?"
             drift.missing.append(f"unreadable-state-file: {label} (invalid record {name})")
+            continue
+        # A record that validates can still carry keys keisaku does not
+        # know, which a rewrite would drop, so a refresh leaves the whole
+        # file as it is. It is read, and the drift report says it is stuck.
+        if (problem := rewrite_problem(raw)) is not None:
+            drift.missing.append(f"unrefreshable-state-file: {label} ({problem})")
     return valid
 
 

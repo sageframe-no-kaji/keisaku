@@ -84,6 +84,22 @@ def test_an_edit_recomputes_the_in_production_default(app_client: TestClient) ->
     assert r.status_code == 200 and "pill-live" not in r.text  # the judgment beats the default
 
 
+def _in_production_options(page: str) -> list[str]:
+    """The detail page's in-production choices, each as its opening tag."""
+    select = page.split('id="f-inprod"', 1)[1].split("</select>", 1)[0]
+    return [part.split(">", 1)[0] for part in select.split("<option")[1:]]
+
+
+def test_an_unknown_in_production_shows_automatic_not_a_value(tmp_path: Path) -> None:
+    """With no usage judged the default is unknown; the choice must not show
+    the first option, `in production`, as if it were the answer."""
+    lamp = project(tmp_path, "lamp")
+    manifest = tmp_path / "keisaku.yaml"
+    manifest.write_text(f"version: 1\nprojects:\n  - path: {lamp}\n")
+    options = _in_production_options(client(manifest).get("/work/lamp").text)
+    assert [("selected" in option) for option in options] == [False, False, True]
+
+
 def test_an_edit_outside_the_surface_is_refused(app_client: TestClient) -> None:
     r = app_client.post("/work/wick/edit", data={"field": "tech_stack", "value": "Rust"})
     assert r.status_code == 422

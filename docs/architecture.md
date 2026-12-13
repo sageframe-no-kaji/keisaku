@@ -58,7 +58,7 @@ Keisaku reads files that each project already keeps, derives one record per proj
 
 Writes go through `write_atomically` (a temporary file in the same folder, then `os.replace`) under `state_edit`, an exclusive lock on the project folder that serialises a refresh and an editor in different processes. `write_state_file_if_changed` skips the write when nothing but `generated_at` would change.
 
-A file that is not exactly an envelope keisaku would write (not JSON, another shape, an unknown key, a record that does not validate) raises `StateFileError`. A reader keeps the valid records and flags the file; a writer (`read_state_for_rewrite`) refuses to replace it. The file is left as it was, and the drift report names it.
+A file that is not exactly an envelope keisaku would write (not JSON, another shape, an unknown key, a record that does not validate) raises `StateFileError`. A reader keeps the valid records and flags the file; a writer (`read_state_for_rewrite`) refuses to replace it. The file is left as it was, and the drift report names it: `unreadable-state-file` for a file or record that cannot be read, `unrefreshable-state-file` for a record that is read but carries a key a rewrite would drop, so that no refresh will touch it.
 
 ## The merge
 
@@ -76,7 +76,7 @@ Records are matched by their recorded default id, so a judged `id` does not orph
 
 1. skips a read-only entry, or one whose state file would land inside a read-only project's folder, and reports it;
 2. skips a missing folder, and reports a folder that is not a usable folder, or that has no git repository above it;
-3. derives the record with `derive_entry_record`, which calls `derive_record`: `ingest/repo.py` for identity, name, dates, licence, stack, tags and links (a name that falls back to the folder's, for want of a README heading, is flagged `readme-missing`, `readme-unreadable` or `readme-no-heading`); `ingest/description.py` for the descriptions; `ingest/closeout.py` for the hot layer, which stays in memory;
+3. derives the record with `derive_entry_record`, which calls `derive_record`: `ingest/repo.py` for identity, name, dates, licence, stack, tags and links (a name that falls back to the folder's, for want of a README heading, is flagged `readme-missing`, `readme-unreadable` or `readme-no-heading`, and a shallow clone's `created` is left absent and flagged `history-shallow`); `ingest/description.py` for the descriptions; `ingest/closeout.py` for the hot layer, which stays in memory;
 4. under `state_edit`, reads the file with `read_state_for_rewrite`, merges, keeps any git date the file knows when the walk found no history, and writes only on a change.
 
 An entry that raises is reported and left untouched while the rest refresh.

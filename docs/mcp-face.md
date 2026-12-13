@@ -84,7 +84,7 @@ Two edge types exist only in this view: `companion_of` (companion to parent, fro
 
 ### `drift()`
 
-The full drift report, derived fresh: `missing` (sources keisaku could not read, state files not yet written), `stale` (a state-summary block older than the project's last change), `contract_flags` (a malformed or degraded state-summary block or description, or a README that gave no name), `levels` (a type, theme, or door id the manifest does not declare), and `graph`, plus a total `count`. What needs attention.
+The full drift report, derived fresh: `missing` (sources keisaku could not read, state files not yet written, and state files a refresh will not rewrite), `stale` (a state-summary block older than the project's last change), `contract_flags` (a malformed or degraded state-summary block or description, or a README that gave no name), `levels` (a type, theme, or door id the manifest does not declare), and `graph`, plus a total `count`. What needs attention.
 
 ### `set_editorial(work_id, field, value)`
 

@@ -432,7 +432,46 @@ def test_c9_mtime_newer_than_git_reads_the_mtime_date(tmp_path: Path) -> None:
     # A Kamae 6 edited after its last commit: uncommitted edits are the
     # freshest truth.
     root, k6 = _committed_node(tmp_path, "2026-01-15")
+    k6.write_text(k6.read_text(encoding="utf-8") + "\nAn uncommitted note.\n", "utf-8")
     _set_mtime(k6, datetime.date(2026, 3, 3))
+    parse = load_state_block(root)
+    assert parse.block is not None
+    assert parse.block.as_of == "2026-03-03"
+
+
+def test_c9_a_clean_file_newer_on_disk_reads_the_commit_date(tmp_path: Path) -> None:
+    # A fresh clone or checkout: every file's mtime is the moment it was
+    # written out, and says nothing about when the block was.
+    root, k6 = _committed_node(tmp_path, "2026-01-15")
+    _set_mtime(k6, datetime.date(2026, 3, 3))
+    parse = load_state_block(root)
+    assert parse.block is not None
+    assert parse.block.as_of == "2026-01-15"
+    assert not [issue for issue in parse.issues if issue.startswith("as_of-in-future")]
+
+
+def test_c9_a_clean_file_with_a_future_mtime_is_not_flagged(tmp_path: Path) -> None:
+    root, k6 = _committed_node(tmp_path, "2026-01-15")
+    _set_mtime(k6, datetime.date.today() + datetime.timedelta(days=30))
+    parse = load_state_block(root)
+    assert parse.block is not None
+    assert parse.block.as_of == "2026-01-15"
+    assert not [issue for issue in parse.issues if issue.startswith("as_of-in-future")]
+
+
+def test_c9_when_git_cannot_say_whether_the_file_changed_the_mtime_counts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, k6 = _committed_node(tmp_path, "2026-01-15")
+    _set_mtime(k6, datetime.date(2026, 3, 3))
+    real_run = subprocess.run
+
+    def no_status(args: list[str], **kwargs: object) -> object:
+        if args[:2] == ["git", "status"]:
+            raise FileNotFoundError("git")
+        return real_run(args, **kwargs)  # type: ignore[call-overload]  # a pass-through of run's own arguments
+
+    monkeypatch.setattr(subprocess, "run", no_status)
     parse = load_state_block(root)
     assert parse.block is not None
     assert parse.block.as_of == "2026-03-03"
