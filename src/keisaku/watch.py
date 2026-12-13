@@ -14,6 +14,7 @@ imports this module only when the `watch` command runs.
 
 import contextlib
 import os
+import select
 import signal
 import subprocess
 import sys
@@ -23,6 +24,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from pathlib import Path
+from types import FrameType, TracebackType
 from typing import Protocol
 
 from loguru import logger
@@ -70,6 +72,92 @@ ABORTED_CODE = 143
 _ABORT_POLL = 0.05
 
 _LOG_FORMAT = "{time:YYYY-MM-DD HH:mm:ss} | {level: <7} | {message}"
+
+
+# ── The stop request ────────────────────────────────────────────────────────
+
+
+class StopFlag(Protocol):
+    """What the loop and the command's wait read: whether a stop was asked
+    for, and a sleep that a stop request cuts short. `threading.Event` fits
+    it; the command line uses `StopRequest`, which a signal handler may set."""
+
+    def is_set(self) -> bool: ...  # pragma: no cover - protocol
+
+    def wait(self, timeout: float | None = None) -> bool: ...  # pragma: no cover - protocol
+
+
+class StopRequest:
+    """A stop that a signal handler can request without blocking.
+
+    Python runs a signal handler on the main thread, between two steps of
+    whatever that thread is doing, and the watch's main thread spends its
+    time inside `wait`. A handler that took a lock could interrupt the
+    thread while it holds that very lock, and wait for it forever: the
+    process would then ignore every later signal too. `threading.Event`
+    takes such a lock in both `set` and `wait`.
+
+    So `request` takes no lock and calls nothing that can block: it sets a
+    plain attribute and writes one byte to a non-blocking pipe. `wait`
+    sleeps in `select` on the pipe's other end, so the byte ends the sleep
+    at once, wherever in `wait` the signal landed. A stop, once requested,
+    stays requested.
+    """
+
+    def __init__(self) -> None:
+        self._requested = False
+        self._read, self._write = os.pipe()
+        os.set_blocking(self._read, False)
+        os.set_blocking(self._write, False)
+
+    def request(self) -> None:
+        """Ask the watch to stop. Safe to call from a signal handler and
+        from any thread."""
+        self._requested = True
+        write = self._write
+        if write < 0:
+            return  # closed: nothing is waiting any more
+        # A full pipe already holds a byte, which is all a waiter needs.
+        with contextlib.suppress(OSError):
+            os.write(write, b"\0")
+
+    def handle(self, _signum: int, _frame: FrameType | None) -> None:
+        """The signal handler: request the stop, and nothing else."""
+        self.request()
+
+    def is_set(self) -> bool:
+        return self._requested
+
+    def wait(self, timeout: float | None = None) -> bool:
+        """Sleep up to `timeout` seconds (None: until a request), returning
+        early when a stop is requested. True when one has been."""
+        if self._requested:
+            return True
+        if self._read >= 0:
+            # A signal during select runs its handler, which writes the byte,
+            # and select is resumed and sees it (PEP 475).
+            select.select([self._read], [], [], timeout)
+        return self._requested
+
+    def close(self) -> None:
+        """Release the pipe. Restore the signal handlers first: a request
+        after this writes nothing."""
+        read, write = self._read, self._write
+        self._read = self._write = -1
+        for fd in (read, write):
+            if fd >= 0:
+                os.close(fd)
+
+    def __enter__(self) -> "StopRequest":
+        return self
+
+    def __exit__(
+        self,
+        _type: type[BaseException] | None,
+        _value: BaseException | None,
+        _traceback: TracebackType | None,
+    ) -> None:
+        self.close()
 
 
 def _stderr_sink(message: str) -> None:
@@ -139,9 +227,7 @@ def _kill_group(child: "subprocess.Popen[bytes]") -> None:
     child.wait()
 
 
-def _wait(
-    child: "subprocess.Popen[bytes]", timeout: float, abort: threading.Event | None
-) -> int | None:
+def _wait(child: "subprocess.Popen[bytes]", timeout: float, abort: StopFlag | None) -> int | None:
     """The child's exit code, or None when `abort` was set first. Without an
     abort event this is a plain bounded wait (the loop lets a running
     command finish); with one, the wait checks it every few hundredths of a
@@ -164,7 +250,7 @@ def run_after(
     cmd: str | None,
     env: dict[str, str],
     timeout: float,
-    abort: threading.Event | None = None,
+    abort: StopFlag | None = None,
 ) -> int | None:
     """Run the post-regeneration command through `/bin/sh -c`, stdio
     inherited, bounded by `timeout` seconds. Returns its exit code, or None
@@ -216,7 +302,7 @@ def regenerate(
     after: str | None,
     timeout: float,
     refresh: bool = False,
-    abort: threading.Event | None = None,
+    abort: StopFlag | None = None,
 ) -> Regeneration:
     """Reload the manifest from disk, optionally refresh every project's
     state file (`--refresh`), emit the three projections, then run the
@@ -271,7 +357,7 @@ def run_once(
     after: str | None,
     timeout: float,
     refresh: bool,
-    stop: threading.Event | None = None,
+    stop: StopFlag | None = None,
 ) -> bool:
     """`--once`: one regeneration, one command, no loop. True when the
     projections were written and the command (if any) exited 0. A set
@@ -672,7 +758,7 @@ def run_watch(
     debounce: float,
     poll: float | None,
     refresh: bool,
-    stop: threading.Event,
+    stop: StopFlag,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], object] | None = None,
     source: ChangeSource | None = None,

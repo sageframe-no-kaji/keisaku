@@ -63,7 +63,7 @@ Every key is **absent when unset**: a work never carries `null`, an empty list, 
 | Key | Type | Meaning |
 |---|---|---|
 | `id` | string | The project's id, unique in the feed. Kebab-case unless the operator declared another. Every reference in the feed (`target`, `articulated_in`, `lead`) uses it. Always present. |
-| `name` | string | Its display name, from the README's first heading unless judged. Always present. |
+| `name` | string | Its display name, from the README's first heading unless judged; the folder's name when the README gives none, which the operator's drift report flags. Always present. |
 | `hero` | string | One line to lead with. |
 | `short_description` | string | One sentence saying what it is. |
 | `substantive_description` | array of strings | The full description, one string per paragraph. |

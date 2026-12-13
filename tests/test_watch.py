@@ -18,7 +18,7 @@ import pytest
 from typer.testing import CliRunner
 
 from keisaku import watch
-from keisaku.cli import AFTER_ENV, app
+from keisaku.cli import AFTER_ENV, TOOL_INSTALL, app
 from keisaku.editorial import write_editorial
 from keisaku.emit import Emission, emit_projections
 from keisaku.manifest import MANIFEST_FILENAME, KeisakuManifest, ProjectEntry, load_manifest
@@ -354,7 +354,9 @@ def test_watch_without_the_extra_names_it_and_exits_one(
     monkeypatch.setitem(sys.modules, "keisaku.watch", None)
     result = runner.invoke(app, ["watch", "--once"])
     assert result.exit_code == 1
-    assert "uv sync --extra watch" in result.stderr
+    assert "watch needs the 'watch' extra" in result.stderr
+    assert "uv sync --extra watch" in result.stderr  # a checkout
+    assert TOOL_INSTALL in result.stderr  # a tool install
     assert runner.invoke(app, ["--help"]).exit_code == 0
 
 
@@ -1281,9 +1283,10 @@ def test_the_command_installs_stop_handlers_and_restores_them(
 
     def fake_run_watch(*_args: object, **kwargs: object) -> None:
         stop = kwargs["stop"]
-        assert isinstance(stop, threading.Event)
+        assert isinstance(stop, watch.StopRequest)
         handler = signal.getsignal(signal.SIGTERM)
-        assert callable(handler) and signal.getsignal(signal.SIGINT) is handler
+        assert handler == stop.handle and signal.getsignal(signal.SIGINT) == handler
+        assert callable(handler)
         handler(signal.SIGTERM, None)  # what a service manager's stop delivers
         seen.update(kwargs, stopped=stop.is_set())
 
@@ -1292,6 +1295,9 @@ def test_the_command_installs_stop_handlers_and_restores_them(
     result = runner.invoke(app, [*args, "--poll", "0.5", "--debounce", "1", "--after", "true"])
     assert result.exit_code == 0, result.output
     assert seen["stopped"] is True
+    stop = seen["stop"]
+    assert isinstance(stop, watch.StopRequest)
+    stop.request()  # closed with the command: a late request writes nothing and raises nothing
     assert seen["poll"] == 0.5 and seen["debounce"] == 1.0 and seen["after"] == "true"
     assert seen["timeout"] == 120.0 and seen["refresh"] is False
     assert signal.getsignal(signal.SIGTERM) is before
@@ -1301,6 +1307,148 @@ def test_the_command_exits_one_on_a_configuration_error(tmp_path: Path) -> None:
     result = runner.invoke(app, ["watch", "--manifest", str(tmp_path / "absent.yaml")])
     assert result.exit_code == 1
     assert "manifest not found" in result.stderr
+
+
+# ── the stop request: what a signal handler may do ──────────────────────────
+
+
+def test_a_stop_request_ends_a_wait_and_stays_requested() -> None:
+    with watch.StopRequest() as stop:
+        started = time.monotonic()
+        assert stop.wait(0.05) is False and not stop.is_set()  # nothing asked: a full sleep
+        assert time.monotonic() - started >= 0.04
+        stop.request()
+        assert stop.is_set()
+        started = time.monotonic()
+        assert stop.wait(5.0) is True and stop.wait(None) is True  # at once, every time
+        assert time.monotonic() - started < 1.0
+
+
+def test_a_request_from_another_thread_wakes_an_unbounded_wait() -> None:
+    with watch.StopRequest() as stop:
+        timer = threading.Timer(0.05, stop.request)
+        timer.start()
+        started = time.monotonic()
+        assert stop.wait(None) is True
+        timer.join()
+        assert time.monotonic() - started < 2.0
+
+
+def test_a_request_never_blocks_on_a_full_pipe_or_fails_after_close() -> None:
+    stop = watch.StopRequest()
+    for _ in range(100_000):  # far past any pipe's buffer: each write past it is dropped
+        stop.request()
+    assert stop.wait(None) is True
+    stop.close()
+    stop.close()  # twice is harmless
+    stop.request()  # after close: the flag only, no write to a closed descriptor
+    assert stop.is_set() and stop.wait(None) is True
+
+
+def test_a_signal_during_the_wait_ends_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A real signal delivered while the main thread sleeps in the wait."""
+    with watch.StopRequest() as stop:
+        previous = signal.signal(signal.SIGUSR1, stop.handle)
+        try:
+            timer = threading.Timer(0.1, os.kill, (os.getpid(), signal.SIGUSR1))
+            timer.start()
+            started = time.monotonic()
+            assert stop.wait(5.0) is True
+            timer.join()
+        finally:
+            signal.signal(signal.SIGUSR1, previous)
+        assert time.monotonic() - started < 4.0
+
+
+# A child process that delivers SIGTERM at each line, one line per probe, of a
+# wait on a stop object whose handler is installed: the first probe signals on
+# the wait's first line, the second on its second, and so on through every
+# line the wait and what it calls run, until a probe's wait ends before its
+# line comes. A handler that takes a lock the interrupted wait holds never
+# returns, and the child never finishes. `signal.raise_signal` runs the
+# handler before it returns, so the signal lands exactly on the traced line.
+_SIGNAL_SWEEP = """
+import signal, sys, threading
+from keisaku.watch import StopRequest
+
+def make(kind):
+    if kind == "request":
+        stop = StopRequest()
+        return stop, stop.handle
+    stop = threading.Event()  # a handler that sets an Event, for the control
+    return stop, lambda _signum, _frame: stop.set()
+
+def probe(kind, n):
+    stop, handler = make(kind)
+    signal.signal(signal.SIGTERM, handler)
+    lines = 0
+
+    def tracer(frame, event, arg):
+        nonlocal lines
+        if event == "line":
+            lines += 1
+            if lines == n:
+                signal.raise_signal(signal.SIGTERM)
+        return tracer
+
+    sys.settrace(tracer)
+    try:
+        seen = stop.wait(0.05)
+    finally:
+        sys.settrace(None)
+    return lines >= n, seen
+
+kind, n = sys.argv[1], 1
+while True:
+    print(f"probe {n}", flush=True)
+    fired, seen = probe(kind, n)
+    if not fired:
+        break
+    if not seen:
+        print(f"missed {n}", flush=True)
+        sys.exit(2)
+    n += 1
+print(f"swept {n - 1}", flush=True)
+"""
+
+
+def _sweep(kind: str, timeout: float) -> tuple[str, bool]:
+    """Run the sweep; its output and whether it finished within `timeout`."""
+    proc = subprocess.Popen(
+        [sys.executable, "-c", _SIGNAL_SWEEP, kind], stdout=subprocess.PIPE, text=True
+    )
+    try:
+        out, _ = proc.communicate(timeout=timeout)
+        return out, proc.returncode == 0
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        out, _ = proc.communicate()
+        return out, False
+    finally:
+        _reap(proc)
+
+
+def test_a_signal_on_any_line_of_the_wait_is_seen_and_never_wedges() -> None:
+    out, finished = _sweep("request", timeout=60.0)
+    assert finished, out
+    swept = int(out.strip().splitlines()[-1].removeprefix("swept "))
+    assert swept >= 3, out  # the check, the descriptor test, and the select itself
+
+
+def test_the_sweep_catches_a_handler_that_takes_the_waits_lock() -> None:
+    """The control: the same sweep over an Event set from its handler, the
+    shape that wedged a real watch. It must hang, and is killed."""
+    out, finished = _sweep("event", timeout=3.0)
+    assert not finished, out
+    assert out.startswith("probe 1") and "swept" not in out and "missed" not in out, out
+
+
+def _reap(proc: "subprocess.Popen[str]") -> None:
+    """Kill a child still running and wait for it, so a failing test never
+    leaves a watch behind. SIGKILL: a wedged process ignores SIGTERM."""
+    if proc.poll() is None:
+        proc.kill()
+    proc.communicate()
 
 
 def test_sigterm_to_a_real_watch_exits_zero(tmp_path: Path, corpus: tuple[Path, Path]) -> None:
@@ -1325,9 +1473,9 @@ def test_sigterm_to_a_real_watch_exits_zero(tmp_path: Path, corpus: tuple[Path, 
     )
     guard = threading.Timer(20.0, proc.kill)  # never hang the suite
     guard.start()
+    lines: list[str] = []
     try:
         assert proc.stderr is not None
-        lines: list[str] = []
         for line in proc.stderr:  # blocks on the watch's own output, no sleeps
             lines.append(line)
             if "watch: regenerated" in line:
@@ -1336,6 +1484,7 @@ def test_sigterm_to_a_real_watch_exits_zero(tmp_path: Path, corpus: tuple[Path, 
         _, rest = proc.communicate(timeout=15.0)
     finally:
         guard.cancel()
+        _reap(proc)
     assert proc.returncode == 0, "".join(lines) + rest
     assert "watch: stopped" in rest
     assert sorted(p.name for p in out.iterdir()) == _JSON_FILES
@@ -1405,6 +1554,7 @@ def test_sigterm_during_once_kills_the_command_and_exits_one(
         _, rest = proc.communicate(timeout=15.0)
     finally:
         guard.cancel()
+        _reap(proc)
     assert proc.returncode == 1, rest
     assert "after-command killed" in rest
     pgid = int(pidfile.read_text(encoding="utf-8"))

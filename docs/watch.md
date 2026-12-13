@@ -8,7 +8,7 @@ status: living
 
 An optional long-running process that keeps the projections current. It sits on the hot sources, and when one changes it rewrites the three projections (`full.json`, `public.json`, `status.json`) through `emit_projections`, the same function `keisaku aggregate` calls, then runs one command you configure. That command is where any push to a consumer lives: a copy to a server, a message to a phone, a rebuild of a site. Keisaku hands it paths in its environment and knows nothing else. There is no HTTP, no address, no credential, and no network listener anywhere in keisaku; the address and the credential live with your command.
 
-It needs the `watch` extra (`watchdog`, `loguru`): `uv sync --extra watch`. Without it, every other command works, and `keisaku watch` says `watch needs the 'watch' extra: uv sync --extra watch` and exits 1.
+It needs the `watch` extra (`watchdog`, `loguru`): in a checkout, `uv sync --extra watch`; installed as a tool, the README's `uv tool install` line, which names both extras. Without it, every other command works, and `keisaku watch` says `watch needs the 'watch' extra`, gives both ways to add it, and exits 1.
 
 It finds the manifest the way every command does: `--manifest`, then `KEISAKU_MANIFEST`, then `./keisaku.yaml`, then `~/.config/keisaku/keisaku.yaml`. Project paths resolve as the manifest describes, `KEISAKU_ROOT_MAP` included, so the watch can run on a second machine against a synced copy of your projects.
 
@@ -109,7 +109,9 @@ The long-running mode never exits on a data failure or a command failure.
 
 ## Signals
 
-SIGTERM (a service manager stopping the watch) and SIGINT (Ctrl-C) set a stop flag. The loop finishes what it is doing (a regeneration in progress completes, and a running command is waited on up to its timeout), then stops the observer, logs `watch: stopped`, and exits 0. No partial files, no orphaned child.
+SIGTERM (a service manager stopping the watch) and SIGINT (Ctrl-C) request a stop. The loop finishes what it is doing (a regeneration in progress completes, and a running command is waited on up to its timeout), then stops the observer, logs `watch: stopped`, and exits 0. No partial files, no orphaned child.
+
+The handler takes no lock and calls nothing that can block: it sets a flag and writes one byte to a pipe the loop sleeps on (`watch.StopRequest`). A signal can land at any point in the loop's wait, and a handler that waited on a lock the interrupted thread already held would wedge the process for good, deaf to every later signal.
 
 Under `--once` the same handlers are installed, with one difference: a stop request does not wait out the command. A command not yet started is skipped; a running one has its process group killed; either is reported as 143, and the watch exits 1. The command runs in its own session, so without this a SIGTERM to `--once` would leave it running alone. There is no pid file and no lock file: run one watch per manifest under whatever supervises it.
 

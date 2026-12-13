@@ -74,6 +74,19 @@ def _readme_h1(repo_root: Path) -> str | None:
     return _clean_h1(match.group(1)) if match else None
 
 
+def readme_issue(repo_root: Path) -> str | None:
+    """Why the name fell back to the folder's name, or None when the README
+    gave it: `readme-missing` (no README.md), `readme-unreadable` (one that
+    cannot be read as UTF-8 text), or `readme-no-heading` (no `# ` heading,
+    or one with nothing left after cleaning)."""
+    readme = repo_root / "README.md"
+    if not readme.is_file():
+        return "readme-missing"
+    if _read_text(readme) is None:
+        return "readme-unreadable"
+    return None if _readme_h1(repo_root) else "readme-no-heading"
+
+
 # ── git-derived dates and identity ───────────────────────────────────────────
 
 

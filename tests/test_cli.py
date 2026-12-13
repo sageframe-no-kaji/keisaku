@@ -2,14 +2,15 @@
 manifest lookup and its helpful failure, and the help text."""
 
 import json
+import sys
 from datetime import datetime
 from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
-from conftest import make_project, write_state
-from keisaku.cli import app, parse_value, survey
+from conftest import git, make_project, write_state
+from keisaku.cli import TOOL_INSTALL, app, parse_value, survey
 from keisaku.emit import emit_projections
 from keisaku.manifest import MANIFEST_FILENAME, load_manifest
 from keisaku.manifest_edit import FRESH_MANIFEST
@@ -421,6 +422,32 @@ def test_status_rows_a_project_before_its_first_refresh(here: Path) -> None:
     assert "! missing-state-file: lantern" in result.stdout
 
 
+def test_a_project_without_a_readme_is_flagged_until_it_has_one(here: Path) -> None:
+    from dashboard_kit import client
+
+    runner.invoke(app, ["init"])
+    root = make_project(here, "unnamed")
+    (root / "README.md").unlink()
+    git(root, "commit", "-qam", "no readme")
+    assert runner.invoke(app, ["add", "unnamed"]).exit_code == 0
+    assert runner.invoke(app, ["refresh"]).exit_code == 0
+
+    status = runner.invoke(app, ["status"])
+    assert "contract-flags: unnamed: readme-missing" in status.stdout
+    assert "1 drift item(s)" in status.stdout
+    stored = json.loads(state_file_path(root).read_text(encoding="utf-8"))
+    assert stored["works"][0]["_keisaku"]["contract_issues"] == ["readme-missing"]
+    page = client(here / MANIFEST_FILENAME).get("/")
+    assert page.status_code == 200 and "readme-missing" in page.text  # beside the row
+
+    (root / "README.md").write_text("# Unnamed\n", encoding="utf-8")
+    git(root, "add", "README.md")
+    git(root, "commit", "-qm", "a readme")
+    assert runner.invoke(app, ["refresh"]).exit_code == 0
+    status = runner.invoke(app, ["status"])
+    assert "readme-missing" not in status.stdout and "0 drift item(s)" in status.stdout
+
+
 def test_status_clips_a_long_headline(here: Path) -> None:
     root = here / "long"
     write_k6(root, next_text="x" * 80 + ".")
@@ -567,3 +594,24 @@ def test_mcp_without_a_manifest_fails_before_serving(
     monkeypatch.setattr(mcp_server.server, "run", lambda: pytest.fail("must not serve"))
     result = runner.invoke(app, ["mcp"])
     assert result.exit_code == 1 and "keisaku init" in result.stderr
+
+
+# ── a missing extra ──────────────────────────────────────────────────────────
+
+
+def test_serve_without_the_extra_says_how_to_add_it_both_ways(
+    here: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _manifest(here)
+    monkeypatch.setitem(sys.modules, "uvicorn", None)  # an import of it now fails
+    result = runner.invoke(app, ["serve"])
+    assert result.exit_code == 1
+    assert "the dashboard needs the 'server' extra" in result.stderr
+    assert "uv sync --extra server" in result.stderr  # a checkout
+    assert TOOL_INSTALL in result.stderr  # a tool install
+    assert "keisaku[server,watch]" in TOOL_INSTALL and '--python ">=3.11"' in TOOL_INSTALL
+
+
+def test_the_tool_install_line_is_the_readmes() -> None:
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    assert TOOL_INSTALL in readme

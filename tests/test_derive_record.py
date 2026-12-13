@@ -37,7 +37,7 @@ def test_derive_record_degrades_with_no_sources(tmp_path: Path) -> None:
     assert record.name == tmp_path.resolve().name
     assert record.state is None
     assert record.provenance is not None and record.provenance.sources == {}
-    assert record.provenance.contract_issues == ["no-contract-source"]  # C11
+    assert record.provenance.contract_issues == ["no-contract-source", "readme-missing"]
 
 
 def test_derive_record_honors_a_declared_contract_path(repo: Path) -> None:

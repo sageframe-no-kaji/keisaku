@@ -61,7 +61,7 @@ Each row has **twenty-four keys, always present, in this order**. Nulls are allo
 | `age_days` | computed at emit | Whole days from `as_of` to today; null without `as_of`. |
 | `stale` | computed at emit | `as_of` earlier than `last_updated`; null without both. |
 | `last_updated` | the persisted record | The project's last commit, keisaku's bookkeeping excluded (`.keisaku.json`, `metadata/description.md`, the Ho process folders), so `stale` means the product moved after the state-summary block did. |
-| `contract_issues` | the live closeout flags and the persisted others | A list of greppable strings. |
+| `contract_issues` | the live closeout flags and the persisted others | A list of greppable strings. Besides the state-summary and description contracts' flags, a project whose name fell back to its folder's name carries `readme-missing` (no `README.md`), `readme-unreadable` (not readable as UTF-8 text), or `readme-no-heading` (no `# ` heading). |
 
 `age_days`, `stale`, `last_headline`, and `last_date` are never stored anywhere; they are computed when the projection is emitted. `blocked` is a compose-time view and never persisted either.
 

@@ -76,7 +76,7 @@ Records are matched by their recorded default id, so a judged `id` does not orph
 
 1. skips a read-only entry, or one whose state file would land inside a read-only project's folder, and reports it;
 2. skips a missing folder, and reports a folder that is not a usable folder, or that has no git repository above it;
-3. derives the record with `derive_entry_record`, which calls `derive_record`: `ingest/repo.py` for identity, name, dates, licence, stack, tags and links; `ingest/description.py` for the descriptions; `ingest/closeout.py` for the hot layer, which stays in memory;
+3. derives the record with `derive_entry_record`, which calls `derive_record`: `ingest/repo.py` for identity, name, dates, licence, stack, tags and links (a name that falls back to the folder's, for want of a README heading, is flagged `readme-missing`, `readme-unreadable` or `readme-no-heading`); `ingest/description.py` for the descriptions; `ingest/closeout.py` for the hot layer, which stays in memory;
 4. under `state_edit`, reads the file with `read_state_for_rewrite`, merges, keeps any git date the file knows when the walk found no history, and writes only on a change.
 
 An entry that raises is reported and left untouched while the rest refresh.
@@ -163,7 +163,7 @@ The editors themselves refuse what would be wrong in meaning: a second manifest 
 
 - **Command line** (`cli.py`): a typer app. `init` and `add` write the manifest through `manifest_edit`; `refresh` calls `refresh_all`; `status` prints `compose_status` rows; `aggregate` calls `emit_projections`; `set` calls `write_editorial`; `mcp`, `watch` and `serve` start the other faces.
 - **MCP server** (`mcp_server.py`): six tools over stdio, five that read and `set_editorial` that writes. The manifest is read again at every call. Its description is [mcp-face.md](mcp-face.md).
-- **Watch** (`watch.py`, the `watch` extra): watches each project's state-summary file and state file and the manifest, debounces, calls `emit_projections`, and runs one configured command through `/bin/sh -c`. It holds no address and no credential. Its description is [watch.md](watch.md).
+- **Watch** (`watch.py`, the `watch` extra): watches each project's state-summary file and state file and the manifest, debounces, calls `emit_projections`, and runs one configured command through `/bin/sh -c`. It holds no address and no credential. SIGTERM and SIGINT reach it through `StopRequest`, whose handler only sets a flag and writes a byte to a pipe the loop sleeps on, so a signal never waits on a lock. Its description is [watch.md](watch.md).
 - **Dashboard** (`web/`, the `server` extra): a FastAPI app built by `web.create_app`. The Projects page (`web/judge.py`, rendered by `status_page.py` from the status envelope), a project's detail page (`web/__init__.py`), the desk (`web/desk.py`), the families editor (`web/families.py`) and stop-tracking (`web/tracking.py`). Templates are in `templates/` and `web/templates/`. The chain pane's inventory comes from `chain.py`, and its document links from `chain_documents.py`.
 
 ## The local server's guards

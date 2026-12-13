@@ -14,11 +14,9 @@ same one the agent tool uses.
 import json
 import os
 import signal
-import threading
 import time
 from collections.abc import Sequence
 from pathlib import Path
-from types import FrameType
 from typing import Annotated, Any, NoReturn
 
 import typer
@@ -71,6 +69,23 @@ def main() -> None:
 def _fail(message: str) -> NoReturn:
     typer.echo(f"keisaku: {message}", err=True)
     raise typer.Exit(1)
+
+
+# The install line the README gives, with both extras.
+TOOL_INSTALL = (
+    'uv tool install --python ">=3.11" '
+    '"keisaku[server,watch] @ git+https://github.com/sageframe-no-kaji/keisaku"'
+)
+
+
+def missing_extra(what: str, extra: str) -> str:
+    """The message for a command whose optional dependencies are not
+    installed: how to add them to a tool install, and to a checkout."""
+    return (
+        f"{what} needs the '{extra}' extra.\n"
+        f"  Installed as a tool, install it again with the extras: {TOOL_INSTALL}\n"
+        f"  In a checkout of the repository: uv sync --extra {extra}"
+    )
 
 
 def _manifest_file(explicit: Path | None) -> Path:
@@ -531,7 +546,7 @@ def watch(
     try:
         import keisaku.watch as watcher
     except ImportError:
-        _fail("watch needs the 'watch' extra: uv sync --extra watch")
+        _fail(missing_extra("watch", "watch"))
 
     try:
         watcher.configure_logging()
@@ -543,16 +558,14 @@ def watch(
     manifest_file = _manifest_file(manifest_path)
     out_dir = out or projections_dir(manifest_file)
 
-    # SIGTERM (a service manager stopping the watch) and SIGINT set the stop
-    # flag. The loop finishes what it is doing and returns, and the command
-    # exits 0. Under --once the flag also skips or kills the command (exit
-    # 1), so no command outlives the watch in its own session.
-    stop = threading.Event()
-
-    def _request_stop(_signum: int, _frame: FrameType | None) -> None:
-        stop.set()
-
-    previous = {sig: signal.signal(sig, _request_stop) for sig in (signal.SIGTERM, signal.SIGINT)}
+    # SIGTERM (a service manager stopping the watch) and SIGINT request a
+    # stop. The loop finishes what it is doing and returns, and the command
+    # exits 0. Under --once the request also skips or kills the command (exit
+    # 1), so no command outlives the watch in its own session. The handler
+    # only sets a flag and writes to a pipe: it takes no lock, so a signal
+    # landing anywhere in the loop's wait cannot wedge the process.
+    stop = watcher.StopRequest()
+    previous = {sig: signal.signal(sig, stop.handle) for sig in (signal.SIGTERM, signal.SIGINT)}
     try:
         if once:
             ok = watcher.run_once(manifest_file, out_dir, command, after_timeout, refresh, stop)
@@ -572,6 +585,7 @@ def watch(
     finally:
         for sig, handler in previous.items():
             signal.signal(sig, handler)
+        stop.close()  # after the handlers are restored, so none can write to it
 
 
 # ── serve ───────────────────────────────────────────────────────────────────
@@ -603,8 +617,8 @@ def serve(
         import uvicorn
 
         from keisaku.web import create_app
-    except ImportError:  # pragma: no cover - only without the server extra installed
-        _fail("the dashboard needs the 'server' extra: uv sync --extra server")
+    except ImportError:
+        _fail(missing_extra("the dashboard", "server"))
     try:
         dashboard = create_app(manifest_file, bind_host=host)
     except ValueError as exc:

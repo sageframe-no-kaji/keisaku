@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from conftest import commit_at, git
-from keisaku.ingest.repo import derive_repo_fields, derive_tech, public_repo_url
+from keisaku.ingest.repo import derive_repo_fields, derive_tech, public_repo_url, readme_issue
 
 MIT_TEXT = "MIT License\n\nCopyright (c) 2026\n\nPermission is hereby granted..."
 
@@ -28,6 +28,34 @@ def test_missing_readme_falls_back_to_dir_name(repo: Path) -> None:
     (repo / "README.md").unlink()
     fields = derive_repo_fields(repo)
     assert fields["name"] == repo.resolve().name
+
+
+@pytest.mark.parametrize(
+    ("content", "issue"),
+    [
+        (None, "readme-missing"),
+        (b"\xff\xfe not text", "readme-unreadable"),
+        (b"Some words and no heading.\n## A second-level one\n", "readme-no-heading"),
+        (b"# ![logo](logo.png)\n", "readme-no-heading"),  # nothing left after cleaning
+        (b"# Fixture Project\n", None),
+    ],
+)
+def test_a_name_that_fell_back_to_the_folder_says_why(
+    repo: Path, content: bytes | None, issue: str | None
+) -> None:
+    readme = repo / "README.md"
+    readme.unlink()
+    if content is not None:
+        readme.write_bytes(content)
+    assert readme_issue(repo) == issue
+    fields = derive_repo_fields(repo)
+    assert (fields["name"] == repo.resolve().name) is (issue is not None)
+
+
+def test_a_folder_named_readme_is_no_readme(repo: Path) -> None:
+    (repo / "README.md").unlink()
+    (repo / "README.md").mkdir()
+    assert readme_issue(repo) == "readme-missing"
 
 
 def test_non_git_directory_degrades(tmp_path: Path) -> None:

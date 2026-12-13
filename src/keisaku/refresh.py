@@ -20,7 +20,7 @@ from typing import Any
 from keisaku import clock
 from keisaku.ingest.closeout import load_state_block
 from keisaku.ingest.description import parse_description
-from keisaku.ingest.repo import derive_repo_fields
+from keisaku.ingest.repo import derive_repo_fields, readme_issue
 from keisaku.manifest import MISSING, KeisakuManifest, ProjectEntry, folder_id
 from keisaku.merge import merge, merge_record
 from keisaku.models import SPEC_VERSION, KeisakuProvenance, Link, WorkRecord
@@ -78,6 +78,9 @@ def derive_record(repo_root: Path, contract_path: Path | None = None) -> WorkRec
 
     work_id = folder_id(repo_root)
     name = str(fields["name"]) if fields["name"] else repo_root.name
+    # The name falls back to the folder's name without a README heading;
+    # the flag says so, so the fallback is never silent.
+    readme_issues = [issue] if (issue := readme_issue(repo_root)) is not None else []
     tags = [tag for tag in _as_list(fields["tags"]) if isinstance(tag, str)]
     links = [link for link in _as_list(fields["links"]) if isinstance(link, Link)]
 
@@ -102,7 +105,7 @@ def derive_record(repo_root: Path, contract_path: Path | None = None) -> WorkRec
         generator_version=str(SPEC_VERSION),
         sources=sources,
         derived_defaults=derived_defaults,
-        contract_issues=[*parse.issues, *description.issues],
+        contract_issues=[*parse.issues, *description.issues, *readme_issues],
     )
     return WorkRecord(
         id=work_id,
