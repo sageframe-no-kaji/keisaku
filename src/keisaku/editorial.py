@@ -40,7 +40,9 @@ from keisaku.models import (
 )
 from keisaku.refresh import derive_entry_record
 from keisaku.statefile import (
+    StateFileError,
     lost_in_rewrite,
+    read_state_file,
     read_state_for_rewrite,
     read_works,
     state_edit,
@@ -67,6 +69,13 @@ def _home(manifest: KeisakuManifest, work_id: str, root: Path | None) -> Project
     caller names the folder too."""
     entry = home_entry(manifest, work_id, root)
     if entry is None:
+        for answering in answering_entries(manifest, work_id):
+            # A state file that cannot be read carries no id at all; say so
+            # rather than suggest a refresh, which leaves it as it is too.
+            try:
+                read_state_file(state_file_path(answering.root()))
+            except StateFileError as exc:
+                raise ValueError(f"{exc}; it is left as it is, for you to repair") from exc
         for declaring in manifest.projects:
             kept = sorted(identity(declaring).persisted - {work_id})
             if declaring.id == work_id and kept and declaring.root_problem() is None:

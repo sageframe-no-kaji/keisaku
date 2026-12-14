@@ -38,6 +38,7 @@ from keisaku.manifest import (
 )
 from keisaku.manifest_edit import ManifestEditError, add_project, new_manifest
 from keisaku.refresh import RefreshReport, refresh_all, resolve_repo_root, run_refresh
+from keisaku.statefile import decode_json
 from keisaku.status_projection import compose_status, family_names, status_row
 
 app = typer.Typer(no_args_is_help=True)
@@ -418,11 +419,15 @@ def aggregate_command(
 
 def parse_value(text: str) -> Any:
     """A judgment's value as typed: JSON when it parses (7, true, null,
-    ["a", "b"], {"k": "v"}), otherwise the text itself."""
+    ["a", "b"], {"k": "v"}), otherwise the text itself. JSON that cannot be
+    read whole (a key twice in one object, a number or a nesting past the
+    interpreter's limits) is refused rather than read in part."""
     try:
-        return json.loads(text)
+        return decode_json(text)
     except json.JSONDecodeError:
         return text
+    except ValueError as exc:
+        _fail(f"the value cannot be read as written: {exc}")
 
 
 @app.command("set")

@@ -72,12 +72,45 @@ class StateFileError(ValueError):
         self.reason = reason
 
 
+class RepeatedKeyError(ValueError):
+    """A JSON object that names one key twice. A decoder keeps only the
+    last, so what the person wrote is no longer what is read."""
+
+    def __init__(self, key: str) -> None:
+        super().__init__(f"the key {key!r} appears twice in one object")
+        self.key = key
+
+
+def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """An `object_pairs_hook` that refuses an object naming a key twice,
+    before the decoder collapses it."""
+    seen: set[str] = set()
+    for key, _ in pairs:
+        if key in seen:
+            raise RepeatedKeyError(key)
+        seen.add(key)
+    return dict(pairs)
+
+
+def decode_json(text: str) -> Any:
+    """Decode JSON text exactly as written, or raise ValueError: a syntax
+    error, a key repeated in one object (`RepeatedKeyError`), a number past
+    the interpreter's digit limit, or nesting deeper than the decoder goes.
+    The interpreter's limits are left as they are; such a text is not read."""
+    try:
+        return json.loads(text, object_pairs_hook=_unique_keys)
+    except RecursionError as exc:
+        raise ValueError("nested too deeply to read") from exc
+
+
 def read_state_file(path: Path) -> dict[str, Any] | None:
     """Read the raw envelope dict, or None if the file does not exist.
 
     Returns the raw dict (not a model) because the merge lifts editorial
     fields off it verbatim: it must see what is actually on disk, hand edits
-    included. The envelope's shape is checked here, at the boundary: an
+    included. The text is decoded exactly as written (`decode_json`): an
+    object that names a key twice, which a plain decoder would silently
+    collapse, makes the file unreadable. The envelope's shape is checked here, at the boundary: an
     object holding a `works` list and, optionally, this envelope's version
     number under `keisaku`, and nothing else, which is exactly what the
     writer writes. Anything else (no `works`, another key beside it, another
@@ -90,13 +123,15 @@ def read_state_file(path: Path) -> dict[str, Any] | None:
     if not path.exists():
         return None
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = decode_json(path.read_text(encoding="utf-8"))
     except OSError as exc:
         raise StateFileError(path, exc.strerror or type(exc).__name__) from exc
     except UnicodeDecodeError as exc:
         raise StateFileError(path, "not UTF-8") from exc
     except json.JSONDecodeError as exc:
         raise StateFileError(path, exc.msg) from exc
+    except ValueError as exc:  # a repeated key, a number or a nesting past a limit
+        raise StateFileError(path, str(exc)) from exc
     if not isinstance(data, dict):
         raise StateFileError(path, "not a JSON object")
     if "works" not in data:
@@ -179,6 +214,18 @@ def lost_in_rewrite(work: dict[str, Any], record: WorkRecord) -> tuple[list[str]
     return _not_kept(_as_written(work), kept, "")
 
 
+def unwritable(record: WorkRecord) -> str | None:
+    """Why the model cannot serialise `record` at all (a value nested past
+    the serialiser's depth, say), or None. A record that validates but
+    cannot be written out would stop every projection that carries it, so
+    a reader leaves it out and reports it instead."""
+    try:
+        json.dumps(record.model_dump(mode="json", by_alias=True))
+    except (ValueError, RecursionError) as exc:
+        return str(exc) or type(exc).__name__
+    return None
+
+
 def _paths(paths: list[str]) -> str:
     return ", ".join(map(repr, paths))
 
@@ -205,7 +252,10 @@ def rewrite_problem(work: Any) -> str | None:
         first = exc.errors()[0]
         where = ".".join(str(part) for part in first["loc"])
         return f"record {name!r} is not valid at {where}: {first['msg']}"
-    dropped, changed = lost_in_rewrite(work, record)
+    try:
+        dropped, changed = lost_in_rewrite(work, record)
+    except (ValueError, RecursionError) as exc:  # the model cannot write it out at all
+        return f"record {name!r} cannot be written out again: {exc}"
     if dropped:
         return f"record {name!r} has a key keisaku does not know: {_paths(sorted(dropped))}"
     if changed:

@@ -94,7 +94,7 @@ It exists because the git-derived facts (`last_updated`, `created`) otherwise st
 
 **Never on a machine without `.git`.** Against a synced copy with no git history, the derivation finds no repository and returns no git facts, and the refresh would have nothing true to write. Leave the flag off there; the watch then reads the state files the copy carries.
 
-A refresh failure in one project (a `.keisaku.json` that is not exactly a state file's envelope, a record in it that does not validate, or that a rewrite would not reproduce whole (a key keisaku does not know at any depth, a value it would write in another form), or a project path that is not a folder keisaku can read) is logged at error with its path (`watch: refresh failed for <path> (left as it was)`) and the rest refresh. The projections still emit, and the drift report names the unreadable file.
+A refresh failure in one project (a `.keisaku.json` that is not exactly a state file's envelope, a record in it that does not validate, or that a rewrite would not reproduce whole (a key keisaku does not know at any depth, a key written twice in one object, a value it would write in another form or cannot read at all), or a project path that is not a folder keisaku can read) is logged at error with its path (`watch: refresh failed for <path> (left as it was)`) and the rest refresh. The projections still emit, and the drift report names the unreadable file.
 
 ## `--once` and exit codes
 

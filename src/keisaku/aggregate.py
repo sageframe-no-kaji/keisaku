@@ -70,6 +70,7 @@ from keisaku.statefile import (
     read_works,
     rewrite_problem,
     state_file_path,
+    unwritable,
 )
 
 # The narrative types whose one declaration holds in both directions.
@@ -246,12 +247,18 @@ def valid_works(
     valid: list[tuple[dict[str, Any], WorkRecord]] = []
     written: list[Any] = (envelope or {}).get("works") or []
     for raw, as_written in zip(read_works(envelope), written, strict=True):
+        name = raw.get("id", "?") if isinstance(raw, dict) else "?"
         try:
-            valid.append((raw, WorkRecord.model_validate(raw)))
-        except ValidationError:
-            name = raw.get("id", "?") if isinstance(raw, dict) else "?"
+            record = WorkRecord.model_validate(raw)
+        except (ValidationError, ValueError, RecursionError):
             drift.missing.append(f"unreadable-state-file: {label} (invalid record {name})")
             continue
+        # A record the model cannot write out would stop every projection
+        # that carries it, so it is left out like an invalid one.
+        if (reason := unwritable(record)) is not None:
+            drift.missing.append(f"unreadable-state-file: {label} (record {name}: {reason})")
+            continue
+        valid.append((raw, record))
         # A record that validates can still carry keys keisaku does not
         # know, at any depth, or values it would write in another form, so
         # a refresh leaves the whole file as it is. It is read, and the

@@ -507,14 +507,33 @@ class KeisakuManifest(BaseModel):
             )
 
 
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """The safe loader, refusing a mapping that names a key twice: PyYAML
+    would keep the last silently, while the manifest editor's round-trip
+    reader refuses it, so the two would read different manifests."""
+
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
+        seen: set[Any] = set()
+        for key_node, _ in node.value:
+            if key_node.tag == "tag:yaml.org,2002:merge":
+                continue  # `<<` brings keys an explicit one may override
+            key = self.construct_object(key_node, deep=deep)
+            if key in seen:
+                raise yaml.constructor.ConstructorError(
+                    None, None, f"the key {key!r} appears twice in one mapping", key_node.start_mark
+                )
+            seen.add(key)
+        return super().construct_mapping(node, deep=deep)
+
+
 def parse_manifest(text: str, origin: Path) -> KeisakuManifest:
     """Parse and validate manifest text. `origin` is the file it came from:
     errors name it, and relative project paths resolve against its folder.
     Raises ValueError on unparseable YAML or an entry that fails validation.
     """
     try:
-        raw = yaml.safe_load(text)
-    except yaml.YAMLError as exc:
+        raw = yaml.load(text, Loader=_UniqueKeyLoader)  # a SafeLoader subclass
+    except (yaml.YAMLError, ValueError, RecursionError) as exc:
         raise ValueError(f"manifest is not valid YAML: {origin} ({exc})") from exc
     if raw is None:
         raw = {}

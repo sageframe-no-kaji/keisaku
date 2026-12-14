@@ -164,7 +164,7 @@ def _cached_parse(path: Path, mtime: int, ctime: int, size: int) -> tuple[dict[s
         # BaseLoader keeps every scalar a string, so an unquoted `07.10`
         # stays the address it was written as rather than becoming 7.1.
         data = yaml.load(match[1], Loader=yaml.BaseLoader)
-    except yaml.YAMLError:
+    except (yaml.YAMLError, RecursionError):
         # Front matter with an unquoted colon in some prose field does not
         # parse. Recover only the scalar keys the chain reads.
         found = dict(

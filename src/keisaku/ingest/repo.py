@@ -246,7 +246,7 @@ def _pyproject_deps(repo_root: Path) -> list[str] | None:
         return None
     try:
         data = tomllib.loads(text)
-    except tomllib.TOMLDecodeError:
+    except (ValueError, RecursionError):  # malformed, or a value past a limit
         return None
     project = data.get("project", {})
     specs = project.get("dependencies", []) if isinstance(project, dict) else []
@@ -296,7 +296,7 @@ def _package_json_deps(repo_root: Path) -> list[str] | None:
         return None
     try:
         data = json.loads(text)
-    except json.JSONDecodeError:
+    except (ValueError, RecursionError):  # malformed, or a value past a limit
         return None
     if not isinstance(data, dict):
         return []  # valid JSON of the wrong shape declares nothing readable
@@ -315,7 +315,7 @@ def _cargo_deps(repo_root: Path) -> list[str] | None:
         return None
     try:
         data = tomllib.loads(text)
-    except tomllib.TOMLDecodeError:
+    except (ValueError, RecursionError):  # malformed, or a value past a limit
         return None
     return _named(data.get("dependencies", {}))
 
