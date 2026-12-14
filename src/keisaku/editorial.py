@@ -28,7 +28,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from keisaku import clock
-from keisaku.live import answering_entries, home_entry, identity
+from keisaku.live import answering_entries, home_entry, identity, one_project
 from keisaku.manifest import KeisakuManifest, ProjectEntry, check_tag_ids, load_manifest
 from keisaku.models import (
     SPEC_VERSION,
@@ -97,6 +97,23 @@ def _check_door_field(manifest: KeisakuManifest, field: str, value: Any) -> None
         )
 
 
+def _check_edge_ids(manifest: KeisakuManifest, edges: list[Any]) -> None:
+    """Refuse an edge that names, as its target or as `articulated_in`, an
+    id more than one registered project answers to: the edge cannot say
+    which project it means. An id no project answers to is left to the
+    drift report's dangling-edge flag, as it always was."""
+    for edge in edges:
+        if not isinstance(edge, dict):
+            continue  # the model refuses it
+        for key in ("target", "articulated_in"):
+            named = edge.get(key)
+            if isinstance(named, str):
+                try:
+                    one_project(manifest, named)
+                except ValueError as exc:
+                    raise ValueError(f"relationships: the {key} {exc}") from exc
+
+
 def _inherits_from_parent(entry: ProjectEntry) -> bool:
     """A companion of a project (not of a family) takes its door and its
     classification from that project."""
@@ -145,6 +162,8 @@ def write_editorial(
                 raise ValueError(f"{work_id} inherits its door from {entry.companion_of}")
         if field in {"door", "featured"}:
             _check_door_field(current, field, value)
+        if field == "relationships" and isinstance(value, list):
+            _check_edge_ids(current, value)
         return {field: value}
 
     return _write(manifest, work_id, root, judged)
