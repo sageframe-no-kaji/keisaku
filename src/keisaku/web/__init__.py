@@ -8,7 +8,8 @@ page is current truth and drift shows. Every judgment goes through the one
 editorial write path (`editorial.write_editorial`, the one the command line
 and the agent tool use); the manifest's own editors (`manifest_edit`) write
 families and companion roles. Each screen registers its routes against one
-`ManifestHolder`, so a write on one screen is seen by all.
+`ManifestHolder`, which reads the manifest from its file at every request,
+so a write on one screen, or by hand, is seen by all.
 
 The app serves its one script library, htmx, from its own package, so no
 page makes a request to another host. It answers only on the loopback names

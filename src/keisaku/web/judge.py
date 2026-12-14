@@ -283,7 +283,7 @@ def register(app: FastAPI, holder: ManifestHolder) -> None:
                     e.companion_of == work_id for e in answering_entries(manifest, str(via))
                 ):
                     raise ValueError(f"{via} is not a companion of {work_id}")
-                holder.accept(manifest_edit.set_companion_role(holder.path, str(via), value))
+                manifest_edit.set_companion_role(holder.path, str(via), value)
                 manifest = holder.current()
             else:
                 persisted = [r for r in cold_members(manifest) if r.id == work_id]

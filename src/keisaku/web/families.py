@@ -111,12 +111,14 @@ def register(app: FastAPI, holder: ManifestHolder) -> None:
         return TEMPLATES.TemplateResponse(request, "_families.html", context, status_code=status)
 
     def judge(request: Request, act: Callable[[], KeisakuManifest], saved: str) -> Any:
+        # The fragment is read from the file as it is after the edit, not
+        # from the manifest the edit returned: another edit may have landed
+        # since, and the file is the one source.
         try:
-            manifest = act()
+            act()
         except manifest_edit.ManifestEditError as exc:
             return fragment(request, families_context(holder.current(), error=str(exc)), 422)
-        holder.accept(manifest)
-        return fragment(request, families_context(manifest, saved=saved))
+        return fragment(request, families_context(holder.current(), saved=saved))
 
     def known(family_id: str) -> None:
         if all(f.id != family_id for f in holder.current().families):

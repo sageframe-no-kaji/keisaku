@@ -21,7 +21,7 @@ from fastapi.templating import Jinja2Templates
 
 from keisaku.editorial import write_editorial
 from keisaku.live import answering_entries
-from keisaku.manifest import KeisakuManifest, load_manifest
+from keisaku.manifest import KeisakuManifest, parse_manifest
 from keisaku.models import Availability, Usage, WorkRecord
 from keisaku.statefile import state_file_path
 from keisaku.status_page import EditHome, PageLevels
@@ -157,34 +157,41 @@ def short_error(exc: Exception) -> str:
 
 
 class ManifestHolder:
-    """The manifest the dashboard reads, kept current with the file.
+    """The manifest the dashboard reads, always the file as it is now.
 
-    The families editor and the role controls write the manifest, and a
-    person may still edit it by hand while the dashboard runs, so the holder
-    reloads whenever the file's modification time moves. An editor's write
-    hands over the manifest it just validated.
+    The families editor, the role controls and stop-tracking write the
+    manifest, several requests can be in flight at once, and a person may
+    edit it by hand while the dashboard runs. So `current` reads the file's
+    bytes on every call and returns the manifest parsed from exactly those
+    bytes. The cache is keyed by the content it was parsed from, never by
+    the order in which edits finished: an edit that completes after a newer
+    one cannot install its older manifest, and a file replaced within one
+    tick of the clock is still seen. Nothing hands the holder a manifest;
+    the file is the one source.
     """
 
     def __init__(self, path: Path) -> None:
         self.path = path
-        self._manifest = load_manifest(path)  # a missing or broken manifest fails at startup
-        self._stamp = path.stat().st_mtime_ns
+        self._parsed: tuple[bytes, KeisakuManifest] | None = None
+        self.current()  # a missing or broken manifest fails at startup
 
     def write_judgment(self, work_id: str, field: str, value: Any) -> None:
         """Write one judgment through the one editorial write path."""
         write_editorial(self.current(), work_id, field, value)
 
     def current(self) -> KeisakuManifest:
-        stamp = self.path.stat().st_mtime_ns
-        if stamp != self._stamp:
-            self._manifest = load_manifest(self.path)
-            self._stamp = stamp
-        return self._manifest
+        """The manifest parsed from the file's bytes as they are now. The
+        cache is one tuple, replaced whole, so a request running beside
+        another never pairs one revision's bytes with another's manifest."""
+        if not self.path.exists():
+            raise ValueError(f"manifest not found: {self.path}")
+        data = self.path.read_bytes()
+        cached = self._parsed
+        if cached is not None and cached[0] == data:
+            return cached[1]
+        manifest = parse_manifest(data.decode("utf-8"), self.path)
+        self._parsed = (data, manifest)
+        return manifest
 
     def levels(self) -> PageLevels:
         return PageLevels.from_manifest(self.current())
-
-    def accept(self, manifest: KeisakuManifest) -> None:
-        """Take the manifest a successful edit just wrote and validated."""
-        self._manifest = manifest
-        self._stamp = self.path.stat().st_mtime_ns

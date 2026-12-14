@@ -20,7 +20,7 @@ from typing import Any
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from keisaku.manifest import load_manifest
+from keisaku.manifest import parse_manifest
 from keisaku.tracking import stop_target, stop_tracking
 from keisaku.web.common import TEMPLATES, ManifestHolder
 
@@ -44,9 +44,12 @@ def register(app: FastAPI, holder: ManifestHolder) -> None:
 
     @app.get("/work/{work_id}/stop-tracking", response_class=HTMLResponse)
     def confirm(request: Request, work_id: str) -> HTMLResponse:
-        revision = hashlib.sha256(holder.path.read_bytes()).hexdigest()
+        # One read: the registration shown and the revision signed are the
+        # same bytes, so the confirmation describes the file it names.
+        data = holder.path.read_bytes()
+        revision = hashlib.sha256(data).hexdigest()
         try:
-            target = stop_target(load_manifest(holder.path), work_id)
+            target = stop_target(parse_manifest(data.decode("utf-8"), holder.path), work_id)
         except ValueError as exc:
             return page(request, work_id, error=str(exc))
         return page(
@@ -68,7 +71,7 @@ def register(app: FastAPI, holder: ManifestHolder) -> None:
         if not hmac.compare_digest(token.encode(), signature(work_id, revision, source).encode()):
             return page(request, work_id, error="Open the confirmation for this project again.")
         try:
-            holder.accept(stop_tracking(holder.path, work_id, revision, source))
+            stop_tracking(holder.path, work_id, revision, source)
         except ValueError as exc:
             return page(request, work_id, error=str(exc))
         return RedirectResponse("/desk", status_code=303)
