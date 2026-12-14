@@ -11,9 +11,9 @@ status: living
 The build's cross-session memory. Read first by every returning session. Hot and non-canonical: git, the ho documents, and the build record in Kamae 4 win on any disagreement.
 
 **STATE-SUMMARY**
-- **COMPLETED** — 2026-12-13. ho-07: the watch repair, the proof on six public Ho projects, the privacy sweep, and the whole-system review. Two review passes, both Return; all findings repaired at `83e77c5`. 1674 tests. The build is complete.
-- **NEXT** — The owner's gates: his read of `README.md` and `APPROACH.md`, creating the public repository and pushing, filing the known limitations as issues, then the cutover of his own instance.
-- **ACTION ITEMS / BLOCKS** — No reviewer issued a Pass; the owner accepted the second round of corrections without re-review and directed that known limitations be filed as issues. Three rulings are his before the push: the commit author identity, the private-build words in `ho-process/` and its history, and whether the two voice drafts ship as they are.
+- **COMPLETED** — 2026-12-14. Published: the repository is public at github.com/sageframe-no-kaji/keisaku, `main` pushed, the first continuous-integration run green on Ubuntu and macOS with Python 3.11 and 3.14, and the 32 known limitations filed as issues.
+- **NEXT** — The owner's read of `README.md` and `APPROACH.md`, which shipped as drafts; then a first release tag.
+- **ACTION ITEMS / BLOCKS** — none. Open and not blocking: the issues on the repository; no reviewer issued a Pass (issue 28); the owner's own instance still runs on the private build and moves over later, starting with a migration for earlier state files (issue 8).
 - **PROJECT LIFECYCLE** — `beta`
 
 ## Sealed decisions
