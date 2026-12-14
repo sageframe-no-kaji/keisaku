@@ -16,7 +16,7 @@ The first release.
 ### The record
 
 - One record per project, each field classified as derived, editorial or override, and as public or private, on its own declaration.
-- Writes one state file per project, `.keisaku.json` (state file version 1), holding derived facts and judgments. A refresh overwrites derived fields, keeps judgments, and records the derived default beside each override. A state file keisaku cannot carry through a rewrite unchanged is left as it is and reported.
+- Writes one state file per project, `.keisaku.json` (state file version 1), holding derived facts and judgments. A refresh overwrites derived fields, keeps judgments, and records the derived default beside each override. A state file keisaku cannot carry through a rewrite unchanged, at any depth, is left as it is and reported.
 - Optional tag levels declared in the manifest: types, themes, doors, families with a lead, members and attached projects, and companions (a site that sells, demos or explains another project). `labels` renames each level for display.
 - Fourteen narrative relationship types and three operational ones.
 
@@ -28,6 +28,7 @@ The first release.
 ### Faces
 
 - A command line: `init`, `add`, `refresh`, `status`, `aggregate`, `set`, `mcp`, `watch`, `serve`.
+- A write that names a project by id lands only when exactly one registered project answers to the id; `keisaku set ... --path FOLDER` names the registration too, which is how one of two projects sharing an id is given another. A manifest-declared id is recorded as the id's derived default, so changing the declaration takes effect at the next refresh.
 - An MCP server over stdio with six tools: `overview`, `needs_me`, `work_state`, `graph`, `drift`, and `set_editorial`, which writes judgments only.
 - A local dashboard (the `server` extra) on `127.0.0.1`: the Projects page in View and Edit, a detail page per project, a bulk-edit desk, a families editor, stop-tracking, and a pane showing each project's Kamae chain and hos. Light and dark themes, and a layout that holds at phone width. It loads no script from another host.
 - A watch (the `watch` extra) that regenerates the projections when a state-summary file, a state file or the manifest changes, then runs one configured command.
