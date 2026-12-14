@@ -209,10 +209,14 @@ def set_editorial(work_id: str, field: str, value: Any = None) -> dict[str, Any]
     relationships, and the like) into the project's state file, where it
     survives every refresh. Derived fields refuse writes: the refresh owns
     them. A null value or an empty list withdraws the judgment. Returns the
-    project's work_state, the write included.
+    project's work_state, the write included, under the id the project
+    carries after the write: a write to `id` answers with the new id, and
+    withdrawing an id judgment with the id it falls back to.
     """
-    write_editorial(_manifest(), work_id, field, value)
-    # The SDK's tool decorator erases the wrapped signature to
-    # Callable[..., Any]; the annotation restores the known shape.
-    payload: dict[str, Any] = work_state(work_id)
+    written = write_editorial(_manifest(), work_id, field, value)
+    # The reply reads the project by the id the written record carries, not
+    # the id the call named, which a write to `id` has just retired. The
+    # SDK's tool decorator erases the wrapped signature to Callable[..., Any];
+    # the annotation restores the known shape.
+    payload: dict[str, Any] = work_state(written)
     return payload
