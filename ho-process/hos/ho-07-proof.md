@@ -1,6 +1,6 @@
 ---
 created: 2026-12-13
-status: in-progress
+status: complete
 type: ho-document
 project: keisaku
 ho: "07"
@@ -180,3 +180,26 @@ No hit, anywhere in the tree or the history, for the other host, project, servic
 - **Python versions.** The CI steps (`uv sync --locked --all-extras`, format check, lint, mypy, the suite) ran in fresh clones at `3ba0c3a` on Python 3.11.14 (1570 passed, 1 skipped, 99.78 percent, 276 s) and 3.14.4 (the same counts, 286 s), the oldest and newest supported. The one skip is `tests/test_browser.py`, whose `screenshots` group `--all-extras` does not install. The pre-commit hook ran the full suite in this checkout on 3.14.4 for both code commits.
 - **Processes.** No `keisaku` process this session started is running: every server, watch and sweep child was stopped, and `pgrep -fl 'keisaku.cli watch'` is empty.
 - **Status.** `in-progress`, for Part B.
+
+### Part B
+
+The whole-system review ran 2026-12-13 as a final codebase review under the antagonist-review procedure. Reviewer: a GPT-6 model in Codex, a fresh session for each pass, against a pinned worktree. Builders: Claude. Ceiling: three passes. Two were used.
+
+| Pass | Revision | Assessment | Findings |
+|---|---|---|---|
+| 1 | `b72a3b5` | Return | Six must-fix. Of the seven items carried from the earlier cycle, five were resolved and two were open through callers the earlier repairs had not covered. |
+| 2 | `1643c56` | Return | Six must-fix, each a narrower case of an earlier one or a consequence of a repair. Two items from pass 1 resolved. |
+
+Repairs after pass 1: nine commits, `b72a3b5..1643c56`. Repairs after pass 2: three commits, `1643c56..83e77c5`. Both rounds were made in a separate worktree on the branch `review-final-repairs`, each finding reproduced by a failing test before its repair, and fast-forwarded into `main` at `83e77c5` after the orchestrating session re-ran the stack there: 1674 tests pass, lint, strict typing and formatting clean.
+
+What the two rounds changed in substance:
+
+- A write that names a project by id is judged inside the writer, under its lock, against the manifest as it is on disk, and against every id the project will answer to once the write is saved.
+- A state file is rewritten only when the model reproduces every key and value in it, judged from the file as written. A file that cannot be read stops only itself.
+- Every lock is taken on the real folder. Folders are created by their resolved path, and nothing is created inside a read-only project.
+- The dashboard reads the manifest from the file at every request.
+- The agent tool answers a write from the record it wrote, and refuses a write in the window where the file and the manifest disagree about the project's id.
+
+**No reviewer issued a Pass.** On 2026-12-13 the owner directed that the build finish without the third pass and that every known limitation be recorded as an issue. The cycle is closed on that instruction: accepted by the owner after the second round of corrections, without independent re-review of that round. The limitations are listed in `CHANGELOG.md` and filed as issues on the repository.
+
+Seed success criterion 5, an independent review passing the completed system, is therefore not met as written.

@@ -11,10 +11,10 @@ status: living
 The build's cross-session memory. Read first by every returning session. Hot and non-canonical: git, the ho documents, and the build record in Kamae 4 win on any disagreement.
 
 **STATE-SUMMARY**
-- **COMPLETED** — 2026-12-13. ho-06: README and approach drafted and fact-checked, architecture document, CI workflow, package metadata, the vendored library's real licence text, a link check. Closed at `dd4b0fa`. 1536 tests, 99.79 percent coverage; verified on Python 3.11 through 3.14.
-- **NEXT** — ho-07, proof: the carried defects, the run on real public Ho projects, the privacy sweep, then the whole-system review.
-- **ACTION ITEMS / BLOCKS** — `README.md` and `APPROACH.md` are drafts awaiting the owner's read. The watch can deadlock on a signal; repair is the first item of ho-07. The earlier review cycle stopped at its ceiling without a Pass; its open findings are carried by ID into ho-07's review.
-- **PROJECT LIFECYCLE** — `dev`
+- **COMPLETED** — 2026-12-13. ho-07: the watch repair, the proof on six public Ho projects, the privacy sweep, and the whole-system review. Two review passes, both Return; all findings repaired at `83e77c5`. 1674 tests. The build is complete.
+- **NEXT** — The owner's gates: his read of `README.md` and `APPROACH.md`, creating the public repository and pushing, filing the known limitations as issues, then the cutover of his own instance.
+- **ACTION ITEMS / BLOCKS** — No reviewer issued a Pass; the owner accepted the second round of corrections without re-review and directed that known limitations be filed as issues. Three rulings are his before the push: the commit author identity, the private-build words in `ho-process/` and its history, and whether the two voice drafts ship as they are.
+- **PROJECT LIFECYCLE** — `beta`
 
 ## Sealed decisions
 
@@ -33,6 +33,7 @@ The build's cross-session memory. Read first by every returning session. Hot and
 - **Second review repairs** — 2026-12-12. `e803ab0..5bbd440`, ten commits. 1507 tests.
 - **ho-05.1** — 2026-12-13. Closed at `7249e2f`. 1519 tests, 7 slow browser tests excluded by default.
 - **ho-06** — 2026-12-13. Closed at `dd4b0fa`. 1536 tests. Interrupted once by a usage limit and resumed.
+- **ho-07** — 2026-12-13. Closed at `83e77c5`. 1674 tests, 99.59 percent coverage.
 
 ## Traps
 

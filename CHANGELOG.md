@@ -37,3 +37,16 @@ The first release.
 
 - `KEISAKU_NOW` fixes keisaku's clock for reproducible demonstrations.
 - `scripts/make_demo.py` builds a demo workspace of six invented projects; `scripts/capture_screenshots.py` photographs the dashboard from it and checks its layout.
+
+### Known limitations
+
+This release is a beta. It was reviewed four times by an independent reviewer; every finding was repaired, and the last round of repairs was accepted without a further review pass. The limits known at release are filed as issues on the repository. The ones a user is most likely to meet:
+
+- Dependency names of a project marked public appear in the public feed, whether or not its repository is public.
+- A link with a query string is not harvested from a README and is removed from a harvested description.
+- A state file edited by hand into a form keisaku would write differently stops refresh for that one project until it is fixed.
+- After a project's id is changed in the manifest, writes to that project are refused until `keisaku refresh` has run.
+- The manifest editor refuses a few hand-written YAML layouts and says which line.
+- `refresh` and `status` exit 0 when they report problems.
+- The dashboard answers only to host names it trusts, so it cannot be opened from another machine by IP address.
+- Windows is not supported.
