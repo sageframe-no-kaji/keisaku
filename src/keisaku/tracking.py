@@ -22,7 +22,7 @@ from ruamel.yaml.comments import CommentedMap
 
 from keisaku import manifest_edit
 from keisaku.aggregate import DriftReport
-from keisaku.live import answering_entries
+from keisaku.live import answering_entries, identity
 from keisaku.manifest import KeisakuManifest, ProjectEntry, parse_manifest
 from keisaku.models import NarrativeEdge, WorkRecord
 from keisaku.status_projection import entry_members
@@ -50,7 +50,7 @@ def stop_target(manifest: KeisakuManifest, work_id: str) -> Registration:
     ManifestEditError naming what must be resolved first when the
     registration is ambiguous or something depends on the project."""
     matches: list[Registration] = []
-    records: list[WorkRecord] = []
+    records: list[tuple[int, WorkRecord]] = []
     answering = answering_entries(manifest, work_id)
     for index, entry in enumerate(manifest.projects):
         answers = any(entry is other for other in answering)
@@ -63,7 +63,7 @@ def stop_target(manifest: KeisakuManifest, work_id: str) -> Registration:
             continue
         drift = DriftReport()
         members = _cold_members(entry, drift)
-        records.extend(members)
+        records.extend((index, record) for record in members)
         if not answers:
             continue
         if len(members) != 1 or any("unreadable-state-file" in issue for issue in drift.missing):
@@ -79,28 +79,35 @@ def stop_target(manifest: KeisakuManifest, work_id: str) -> Registration:
         raise manifest_edit.ManifestEditError(
             f"Several entries register {work_id!r}. Resolve the duplicate registrations first."
         )
+    target = matches[0]
+    # What depends on the project may name it by any id it answers to (the
+    # one in its state file and the one its manifest entry now gives it,
+    # while a refresh is pending), not only the one asked for.
+    names = identity(manifest.projects[target.index]).answers | {work_id}
     for family in manifest.families:
-        if work_id in family.all_members():
+        for name in sorted(names & set(family.all_members())):
             raise manifest_edit.ManifestEditError(
-                f"Remove {work_id} from the {family.name} family first."
+                f"Remove {name} from the {family.name} family first."
             )
-    for entry in manifest.projects:
-        if entry.companion_of == work_id:
+    for index, entry in enumerate(manifest.projects):
+        if index != target.index and entry.companion_of in names:
             raise manifest_edit.ManifestEditError(
-                f"{entry.path} is a companion of {work_id}. Reassign or detach the companion first."
+                f"{entry.path} is a companion of {entry.companion_of}. "
+                "Reassign or detach the companion first."
             )
-    for record in records:
-        if record.id == work_id:
+    for index, record in records:
+        if index == target.index:
             continue
         for edge in record.relationships:
-            if edge.target == work_id or (
-                isinstance(edge, NarrativeEdge) and edge.articulated_in == work_id
-            ):
+            named = {edge.target}
+            if isinstance(edge, NarrativeEdge) and edge.articulated_in:
+                named.add(edge.articulated_in)
+            if found := sorted(named & names):
                 raise manifest_edit.ManifestEditError(
-                    f"{record.id} refers to {work_id} in its relationships. "
+                    f"{record.id} refers to {found[0]} in its relationships. "
                     "Update that relationship first."
                 )
-    return matches[0]
+    return target
 
 
 def stop_tracking(path: Path, work_id: str, revision: str, source: str) -> KeisakuManifest:

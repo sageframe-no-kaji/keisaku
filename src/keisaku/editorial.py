@@ -27,7 +27,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from keisaku import clock
-from keisaku.live import answering_entries, home_entry, identity, one_project
+from keisaku.live import answering_entries, home_entry, identity, identity_of, one_project
 from keisaku.manifest import KeisakuManifest, ProjectEntry, check_tag_ids, load_manifest
 from keisaku.models import (
     SPEC_VERSION,
@@ -75,6 +75,14 @@ def _home(manifest: KeisakuManifest, work_id: str, root: Path | None) -> Project
                 read_state_file(state_file_path(answering.root()))
             except StateFileError as exc:
                 raise ValueError(f"{exc}; it is left as it is, for you to repair") from exc
+        for awaiting in answering_entries(manifest, work_id):
+            known = identity(awaiting)
+            if work_id in known.live and work_id not in known.persisted and known.persisted:
+                raise ValueError(
+                    f"{awaiting.path} answers to {work_id!r}, but its state file still carries "
+                    f"{', '.join(map(repr, sorted(known.persisted)))}. Run `keisaku refresh` "
+                    "first; then write by the new id"
+                )
         for declaring in manifest.projects:
             kept = sorted(identity(declaring).persisted - {work_id})
             if declaring.id == work_id and kept and declaring.root_problem() is None:
@@ -273,6 +281,37 @@ def _record_default(target: dict[str, Any], field: str, value: Any) -> None:
     defaults[field] = value
 
 
+def _require_identity_after(
+    manifest: KeisakuManifest, entry: ProjectEntry, works: list[Any], written: str
+) -> None:
+    """Refuse a change of id that would leave the project answering to an
+    id another registered project answers to, judged by every id the
+    project will answer to once the records are saved, the live read's
+    included: an id equal to the recorded default reads as derived, so the
+    live read gives the project its declared or folder id instead. And
+    refuse one the project would not keep in a live read, since the next
+    write by it would wait for a refresh."""
+    after = identity_of(entry, [work for work in works if isinstance(work, dict)])
+    mine = entry.root().resolve()
+    for work_id in sorted(after.answers):
+        taken = [
+            other
+            for other in answering_entries(manifest, work_id)
+            if other.root().resolve() != mine
+        ]
+        if taken:
+            raise ValueError(
+                f"{taken[0].path} already answers to the id {work_id!r}, and this change would "
+                f"give {entry.path} that id too; choose an id no other project answers to"
+            )
+    if written not in after.live:
+        raise ValueError(
+            f"{written!r} is the id {entry.path} would derive anyway, so it would answer to "
+            f"{', '.join(map(repr, sorted(after.live)))} instead; withdraw the id judgment "
+            "(null) to follow the manifest"
+        )
+
+
 def _update_fields(
     manifest: KeisakuManifest,
     entry: ProjectEntry,
@@ -304,22 +343,13 @@ def _update_fields(
                 _record_default(target, field, target[key])
             else:
                 target.pop(key, None)
-        if "id" in updates and target["id"] != work_id:
-            taken = [
-                other
-                for other in answering_entries(manifest, str(target["id"]))
-                if other.root().resolve() != entry.root().resolve()
-            ]
-            if taken:
-                raise ValueError(
-                    f"{taken[0].path} already answers to the id {target['id']!r}; "
-                    "choose an id no other project answers to"
-                )
         fields = ", ".join(map(repr, updates))
         try:
             records = [WorkRecord.model_validate(work) for work in works]
         except ValidationError as exc:
             raise ValueError(f"invalid value for {fields}: {exc}") from exc
+        if "id" in updates:
+            _require_identity_after(manifest, entry, works, str(target["id"]))
         # The model ignores a key it does not declare inside a link, an
         # image or an edge, so a value carrying one would be written
         # without it. The rest of the file passed the same check on reading.

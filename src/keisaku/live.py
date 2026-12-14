@@ -26,6 +26,7 @@ import direction acyclic.
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from keisaku.aggregate import (
     Aggregate,
@@ -100,25 +101,36 @@ class Identity:
 
     persisted: frozenset[str]
     answers: frozenset[str]
+    live: frozenset[str] = frozenset()
+
+
+def identity_of(entry: ProjectEntry, works: list[dict[str, Any]]) -> Identity:
+    """The ids `entry` answers to when its state file holds `works` (valid
+    raw records): the file's own, and the ones the live read gives, which
+    depend only on the derived id, the registered one, and on the file, so
+    the merge is run against a stand-in record carrying that id. A writer
+    asks this of the records it is about to write, to judge the identity
+    the project will have once they are saved."""
+    registered = entry.registered_id()
+    persisted = frozenset(str(raw["id"]) for raw in works)
+    stand_in = WorkRecord(id=registered, name=registered)
+    live = frozenset(record.id for record in merge({"works": works}, [stand_in]))
+    return Identity(persisted, persisted | live, live)
 
 
 def identity(entry: ProjectEntry) -> Identity:
     """`entry`'s ids by every route (`Identity`), worked out without
-    deriving anything: the live read's ids depend only on the derived id,
-    which is the registered one, and on the file, so the merge is run
-    against a stand-in record carrying that id."""
+    deriving anything (`identity_of` over the valid records in its state
+    file). A read-only entry, or one whose folder cannot be read, answers
+    to its registered id alone."""
     registered = entry.registered_id()
     if entry.read_only or entry.root_problem() is not None:
-        return Identity(frozenset(), frozenset({registered}))
+        return Identity(frozenset(), frozenset({registered}), frozenset({registered}))
     try:
         envelope = read_state_file(state_file_path(entry.root()))
     except StateFileError:
         envelope = None
-    works = [raw for raw, _ in valid_works(envelope, "", DriftReport())]
-    persisted = frozenset(str(raw["id"]) for raw in works)
-    stand_in = WorkRecord(id=registered, name=registered)
-    live = frozenset(record.id for record in merge({"works": works}, [stand_in]))
-    return Identity(persisted, persisted | live)
+    return identity_of(entry, [raw for raw, _ in valid_works(envelope, "", DriftReport())])
 
 
 def answering_entries(manifest: KeisakuManifest, work_id: str) -> list[ProjectEntry]:
@@ -178,6 +190,11 @@ def home_entry(
     writable but no record in its state file carries the id yet (it needs
     a refresh first). A read-only entry is returned, for the writer to
     refuse by name.
+
+    Raises ValueError, too, when the state file carries the id but the
+    live read no longer gives it (its manifest entry now declares another,
+    or declares none, and no refresh has run): a write would land under an
+    id the project is about to lose, so it waits for the refresh.
     """
     homes = answering_entries(manifest, work_id)
     if root is not None:
@@ -188,7 +205,18 @@ def home_entry(
     if not homes:
         return None
     home = homes[0]
-    return home if home.read_only or work_id in identity(home).persisted else None
+    if home.read_only:
+        return home
+    known = identity(home)
+    if work_id not in known.persisted:
+        return None
+    if work_id not in known.live:
+        raise ValueError(
+            f"{home.path}'s state file carries {work_id!r}, but its manifest entry now gives it "
+            f"{', '.join(map(repr, sorted(known.live)))}. Run `keisaku refresh` first; then "
+            "write by the new id"
+        )
+    return home
 
 
 def compose_live(manifest: KeisakuManifest) -> StatusAggregate:

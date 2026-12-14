@@ -629,7 +629,14 @@ def add_project(
 
     def change(doc: CommentedMap) -> None:
         current = _validate(dump_document(doc), path)
-        candidate = ProjectEntry(path=Path(project_path), id=project_id)
+        # Judged exactly as it will be saved: a read-only registration
+        # ignores its folder's state file, so its ids are its registered id.
+        candidate = ProjectEntry(
+            path=Path(project_path),
+            id=project_id,
+            contract_path=Path(contract_path) if contract_path is not None else None,
+            read_only=read_only,
+        )
         candidate._base = path.expanduser().absolute().parent
         root = candidate.root().resolve()
         for entry in current.projects:

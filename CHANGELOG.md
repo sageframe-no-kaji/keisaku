@@ -28,7 +28,7 @@ The first release.
 ### Faces
 
 - A command line: `init`, `add`, `refresh`, `status`, `aggregate`, `set`, `mcp`, `watch`, `serve`.
-- A write that names a project by id lands only when exactly one registered project answers to the id; `keisaku set ... --path FOLDER` names the registration too, which is how one of two projects sharing an id is given another. A manifest-declared id is recorded as the id's derived default, so changing the declaration takes effect at the next refresh.
+- A write that names a project by id lands only when exactly one registered project answers to the id; `keisaku set ... --path FOLDER` names the registration too, which is how one of two projects sharing an id is given another. A manifest-declared id is recorded as the id's derived default, so changing the declaration takes effect at the next refresh; until then, a write by either id is refused with the instruction to refresh.
 - An MCP server over stdio with six tools: `overview`, `needs_me`, `work_state`, `graph`, `drift`, and `set_editorial`, which writes judgments only.
 - A local dashboard (the `server` extra) on `127.0.0.1`: the Projects page in View and Edit, a detail page per project, a bulk-edit desk, a families editor, stop-tracking, and a pane showing each project's Kamae chain and hos. Light and dark themes, and a layout that holds at phone width. It loads no script from another host.
 - A watch (the `watch` extra) that regenerates the projections when a state-summary file, a state file or the manifest changes, then runs one configured command.
