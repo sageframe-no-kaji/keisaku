@@ -21,7 +21,6 @@ persisting one would save that headline as if it were authored.
 """
 
 from collections.abc import Callable
-from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -228,12 +227,12 @@ def _write(
     origin = manifest.origin()
     if origin is None:
         entry = _home(manifest, work_id, root)
-        return _update_fields(manifest, entry, work_id, judged(manifest, entry), held=None)
+        return _update_fields(manifest, entry, work_id, judged(manifest, entry))
     with state_edit(origin):
         current = load_manifest(origin)
         entry = _home(current, work_id, root)
         updates = judged(current, entry)
-        return _update_fields(current, entry, work_id, updates, held=origin.resolve().parent)
+        return _update_fields(current, entry, work_id, updates)
 
 
 def _derived_identity(entry: ProjectEntry, target: dict[str, Any], field: str) -> Any:
@@ -279,21 +278,18 @@ def _update_fields(
     entry: ProjectEntry,
     work_id: str,
     updates: dict[str, Any],
-    *,
-    held: Path | None,
 ) -> str:
     """Apply `updates` to the one record in the entry's state file that
     carries `work_id`, validate every record in the file, and write it back.
-    The records come from the file, under its lock. `held` is the folder
-    whose lock the caller already holds (the manifest's), which is not
-    locked a second time. Returns the id the written record carries.
+    The records come from the file, under its lock; when the project and
+    the manifest share a real folder, that is the manifest's lock, already
+    held (`state_edit`). Returns the id the written record carries.
 
     A write that gives the record an id another registered project already
     answers to is refused: it would leave that id addressing no project."""
     path = state_file_path(entry.root())
     manifest.require_writable_source(path)
-    same = held is not None and path.parent.resolve() == held
-    with nullcontext() if same else state_edit(path):
+    with state_edit(path):
         works = read_works(read_state_for_rewrite(path))
         targets = [w for w in works if isinstance(w, dict) and w.get("id") == work_id]
         if len(targets) != 1:

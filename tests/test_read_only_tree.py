@@ -12,6 +12,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -54,6 +55,11 @@ COMMANDS = {
     "watch-once-into-it": ["watch", "--once", "--out", "{kept}/aggregate"],
     "init-inside": ["init", "{kept}/config"],
     "init-in-it": ["init", "{kept}"],
+    # A folder that does not exist yet, then a climb back out: the result
+    # lies outside, but creating the path as written would make `new` inside.
+    "aggregate-out-through-it": ["aggregate", "--out", "{kept}/new/../../outside"],
+    "watch-once-out-through-it": ["watch", "--once", "--out", "{kept}/new/../../outside"],
+    "init-out-through-it": ["init", "{kept}/created/../../newconfig"],
 }
 
 
@@ -107,4 +113,59 @@ def test_the_running_watch_refuses_an_output_folder_inside_it(workspace: Path) -
         pytest.fail("the watch kept running with an output folder inside a read-only project")
     assert child.returncode == 1
     assert b"read-only" in err
+    assert tree(kept) == before
+
+
+def test_a_path_that_climbs_out_of_it_lands_outside_and_creates_nothing_inside(
+    workspace: Path,
+) -> None:
+    kept = workspace.parent / "kept"
+    before = tree(kept)
+    result = CliRunner().invoke(
+        app,
+        ["aggregate", "--out", f"{kept}/new/../../outside", "--manifest", str(workspace)],
+    )
+    assert result.exit_code == 0, result.output
+    assert (workspace.parent / "outside" / "status.json").is_file()
+    assert tree(kept) == before
+
+
+def test_the_running_watch_creates_its_output_folder_by_its_real_path(workspace: Path) -> None:
+    """The long-running watch, its output folder written with a climb out
+    of the protected project: the projections land outside and nothing is
+    created inside. Stopped with SIGTERM once the first projections exist."""
+    kept = workspace.parent / "kept"
+    outside = workspace.parent / "outside"
+    before = tree(kept)
+    child = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "keisaku.cli",
+            "watch",
+            "--manifest",
+            str(workspace),
+            "--out",
+            f"{kept}/new/../../outside",
+            "--poll",
+            "0.1",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env={k: v for k, v in os.environ.items() if not k.startswith("KEISAKU_")},
+    )
+    try:
+        deadline = time.monotonic() + 60
+        while not (outside / "status.json").exists() and time.monotonic() < deadline:
+            if child.poll() is not None:
+                break
+            time.sleep(0.1)
+        assert (outside / "status.json").exists(), child.stderr.read() if child.stderr else b""
+    finally:
+        child.send_signal(signal.SIGTERM)
+        try:
+            child.communicate(timeout=30)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.communicate()
     assert tree(kept) == before

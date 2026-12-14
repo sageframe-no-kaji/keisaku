@@ -143,7 +143,9 @@ def init(
 
     Refused inside a project that the manifest keisaku finds now registers
     as read-only: keisaku never writes into such a folder."""
-    path = directory.expanduser().absolute() / MANIFEST_FILENAME
+    # Resolved before anything is checked or created: `..` after a folder
+    # that does not exist yet would otherwise create it on the way.
+    path = directory.expanduser().resolve() / MANIFEST_FILENAME
     _require_outside_read_only(path)
     try:
         new_manifest(path)

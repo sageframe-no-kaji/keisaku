@@ -15,6 +15,7 @@ import fcntl
 import json
 import os
 import tempfile
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -43,18 +44,39 @@ def state_file_path(repo_root: Path) -> Path:
     return repo_root / STATE_FILENAME
 
 
+# The folders this thread holds a lock on, by device and inode.
+_held = threading.local()
+
+
 @contextmanager
 def state_edit(path: Path) -> Iterator[None]:
-    """Serialize a state-file read, merge, and replace across editor and
-    refresh processes.
+    """Serialize a read, merge, and replace of the file at `path` across
+    editor and refresh processes.
 
-    Locks the containing directory: its inode survives an atomic file
-    replacement, and the lock needs no bookkeeping files in the project.
+    Locks the real folder the file lives in: `path` with every symbolic
+    link resolved, its final component included, which is the folder an
+    atomic write replaces the file in (`write_atomically`). Its inode
+    survives the replacement, and the lock needs no bookkeeping files in
+    the project. A lock is one folder however the path to it is spelled:
+    a thread that already holds the lock on that folder, by device and
+    inode, does not take it a second time (a second open of the folder
+    would wait on the first forever), and every other holder still waits.
     """
-    fd = os.open(path.parent, os.O_RDONLY)
+    fd = os.open(path.resolve().parent, os.O_RDONLY)
     try:
+        stat = os.fstat(fd)
+        folder = (stat.st_dev, stat.st_ino)
+        held: set[tuple[int, int]] = getattr(_held, "folders", None) or set()
+        _held.folders = held
+        if folder in held:
+            yield
+            return
         fcntl.flock(fd, fcntl.LOCK_EX)
-        yield
+        held.add(folder)
+        try:
+            yield
+        finally:
+            held.discard(folder)
     finally:
         os.close(fd)
 
@@ -319,7 +341,12 @@ def write_atomically(path: Path, text: str) -> None:
     file never outlives the call. The file lands 0644: mkstemp creates it 0600
     and `os.replace` keeps the mode, which would hide the file from a reader
     running as another user.
+
+    The target is `path` with its links resolved, the file `state_edit`
+    locks the folder of: a manifest or state file reached through a link
+    is written where it really is, and the link stays a link.
     """
+    path = path.resolve()
     handle, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     tmp = Path(tmp_name)
     try:

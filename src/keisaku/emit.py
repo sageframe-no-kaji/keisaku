@@ -67,7 +67,10 @@ def emit_projections(
     creating it when needed. `today` dates the status projection's
     `age_days`; the default is the real date. Raises ValueError, writing
     nothing and creating no folder, when `out_dir` lies inside a read-only
-    project (`projection_paths`)."""
+    project (`projection_paths`). The folder is resolved first and created
+    by its real path: a path written with `..` after a folder that does not
+    exist yet would otherwise create that folder on the way."""
+    out_dir = out_dir.resolve()
     paths = projection_paths(manifest, out_dir)
     full = compose(manifest)
     status = compose_status(manifest)

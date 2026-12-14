@@ -776,8 +776,9 @@ def run_watch(
         # The output folder is checked before anything is created: one
         # inside a read-only project is a configuration error, not a folder
         # to make and then leave empty.
-        projection_paths(manifest, out_dir)
-        out_dir.mkdir(parents=True, exist_ok=True)
+        real = out_dir.resolve()
+        projection_paths(manifest, real)
+        real.mkdir(parents=True, exist_ok=True)
     except (ValueError, OSError) as exc:
         raise WatchConfigError(str(exc)) from exc
 

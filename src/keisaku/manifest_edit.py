@@ -207,7 +207,7 @@ def apply_edit(
     """
     # Lock the directory: the manifest's inode changes at each atomic
     # replacement, and every writer, in any process, shares this lock.
-    with state_edit(path.resolve()):
+    with state_edit(path):
         original = path.read_bytes()
         if expected_revision and hashlib.sha256(original).hexdigest() != expected_revision:
             raise ManifestEditError("The manifest changed. Open the confirmation again.")
@@ -592,9 +592,10 @@ def _seq(doc: CommentedMap, key: str, after: str) -> CommentedSeq:
 def new_manifest(path: Path) -> KeisakuManifest:
     """Write the commented starter manifest at `path`, creating its folder.
     Refuses when a file is already there: an existing manifest is someone's
-    curation."""
+    curation. The folder is created by its resolved path."""
+    path = path.expanduser().resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
-    with state_edit(path.resolve()):  # locks the folder the manifest goes into
+    with state_edit(path):  # locks the folder the manifest goes into
         if path.exists():
             raise ManifestEditError(f"a manifest already exists at {path}")
         manifest = _validate(FRESH_MANIFEST, path)
