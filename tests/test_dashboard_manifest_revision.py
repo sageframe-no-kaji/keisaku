@@ -89,3 +89,10 @@ def test_a_file_replaced_by_hand_within_one_clock_tick_is_seen(manifest: Path) -
         assert manifest.stat().st_mtime_ns == stat.st_mtime_ns
         page = browser.get("/families").text
         assert "Glade" in page and "Grove" not in page
+
+
+def test_a_manifest_removed_while_the_dashboard_runs_is_reported(manifest: Path) -> None:
+    app = create_app(manifest)
+    manifest.unlink()
+    with TestClient(app, base_url=BASE) as browser, pytest.raises(ValueError, match="not found"):
+        browser.get("/families")

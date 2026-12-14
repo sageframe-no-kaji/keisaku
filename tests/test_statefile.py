@@ -7,9 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from keisaku.models import NOT_PERSISTED, KeisakuProvenance, StateBlock, WorkRecord
+from keisaku.models import NOT_PERSISTED, KeisakuProvenance, Link, StateBlock, WorkRecord
 from keisaku.statefile import (
     STATE_FILE_VERSION,
+    lost_in_rewrite,
     persisted_dump,
     read_state_file,
     read_works,
@@ -152,3 +153,31 @@ def test_state_edit_serializes_writers(tmp_path: Path) -> None:
     for thread in threads:
         thread.join(5)
     assert order == ["first-in", "first-out", "second-in"]
+
+
+def test_the_rewrite_comparison_reports_every_kind_of_loss() -> None:
+    """`lost_in_rewrite` compares a record as written with a record as the
+    model keeps it: keys the model does not carry, and values it carries in
+    another shape, at any depth. Here the kept record is built to differ, so
+    each branch of the comparison is pinned on its own."""
+    written = {
+        "id": "x",
+        "name": "X",
+        "provenance": {"generated_at": "t", "generator_version": "1"},
+        "links": [{"label": "a"}, {"label": "b"}],
+        "extra": {"shelf": {"row": 2}, "list": [1, 2]},
+    }
+    kept = WorkRecord(
+        id="x",
+        name="X",
+        provenance=KeisakuProvenance(generated_at="t", generator_version="1"),
+        links=[Link(label="a")],
+        extra={"shelf": 2, "list": [1]},
+    )
+    dropped, changed = lost_in_rewrite(written, kept)
+    assert dropped == []  # `provenance` is the same key as `_keisaku`
+    assert changed == ["links", "extra.shelf", "extra.list"]
+    dropped, _ = lost_in_rewrite(
+        {"id": "x", "name": "X", "hero": "h"}, WorkRecord(id="x", name="X")
+    )
+    assert dropped == ["hero"]
