@@ -106,7 +106,7 @@ No read writes anything. The hot layer is always parsed at read time by `ingest/
 
 ## The three projections
 
-`emit.emit_projections` writes three files into the projections folder, `aggregate/` beside the manifest by default, each through `write_atomically`. It refuses a folder inside a read-only project.
+`emit.emit_projections` writes three files into the projections folder, `aggregate/` beside the manifest by default, each through `write_atomically`. It refuses a folder inside a read-only project, before it creates the folder or composes anything (`projection_paths`); the watch makes the same check at startup, before it creates the folder, and stops with a configuration error. Every command that writes checks its destination before its first filesystem write: the state-file writers, the manifest editor, the projections, and `keisaku init`, which refuses to write a manifest inside a project that the manifest it finds registers as read-only.
 
 - `full.json` (`aggregate.full_envelope`): every record with every field, the edge list, the manifest's labels and tag levels, and the drift report. Private.
 - `status.json` (`status_projection.status_envelope`): one row per manifest project, twenty-four keys built by `status_row`, and each project's Kamae chain from `chain.read_chain`. Private. The command line, the dashboard and the agent overview use the same row builder. Its contract is [status-projection.md](status-projection.md).

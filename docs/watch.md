@@ -17,7 +17,7 @@ It finds the manifest the way every command does: `--manifest`, then `KEISAKU_MA
 | Flag | Default | Meaning |
 |---|---|---|
 | `--manifest` | found by the usual lookup | The manifest. Reloaded from disk at every regeneration. |
-| `--out` | `aggregate/` beside the manifest | Where the three projections land. Created at startup; a folder that cannot be created is a configuration error. |
+| `--out` | `aggregate/` beside the manifest | Where the three projections land. Checked, then created, at startup: a folder inside a project the manifest registers as read-only, or one that cannot be created, is a configuration error, and nothing is created. |
 | `--once` | off | One regeneration, one run of the command, then exit. No observer, no loop. |
 | `--after` | `$KEISAKU_AFTER_REGENERATE` | The command to run after every regeneration. |
 | `--after-timeout` | 120 | Seconds before the command is killed. |
@@ -103,7 +103,7 @@ A refresh failure in one project (a `.keisaku.json` that is not exactly a state 
 | Code | When |
 |---|---|
 | 0 | `--once`: the projections were written and the command (if any) exited 0. Long-running: stopped by SIGTERM or SIGINT. |
-| 1 | `--once`: the regeneration raised, or the command failed, timed out, or was stopped by SIGTERM or SIGINT. Either mode: a configuration error before the first regeneration, such as no manifest found, a manifest that does not load at startup, an output folder that cannot be created, a bad `KEISAKU_LOG_LEVEL`, or the extra missing. |
+| 1 | `--once`: the regeneration raised, or the command failed, timed out, or was stopped by SIGTERM or SIGINT. Either mode: a configuration error before the first regeneration, such as no manifest found, a manifest that does not load at startup, an output folder inside a read-only project or one that cannot be created, a bad `KEISAKU_LOG_LEVEL`, or the extra missing. |
 
 The long-running mode never exits on a data failure or a command failure.
 

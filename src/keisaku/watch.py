@@ -32,7 +32,7 @@ from watchdog.events import FileSystemEvent, FileSystemEventHandler
 from watchdog.observers import Observer
 from watchdog.observers.api import BaseObserver, ObservedWatch
 
-from keisaku.emit import Emission, emit_projections
+from keisaku.emit import Emission, emit_projections, projection_paths
 from keisaku.ingest.closeout import PROCESS_ROOTS
 from keisaku.manifest import KeisakuManifest, load_manifest
 from keisaku.refresh import refresh_all
@@ -699,8 +699,9 @@ class Debouncer:
 
 class WatchConfigError(Exception):
     """A configuration error before the first regeneration: a manifest that
-    does not load, an output folder that cannot be created. The command
-    line turns it into exit code 1."""
+    does not load, an output folder inside a read-only project, an output
+    folder that cannot be created. The command line turns it into exit code
+    1."""
 
 
 def _attempt(
@@ -772,6 +773,10 @@ def run_watch(
     """
     try:
         manifest = load_manifest(manifest_path)
+        # The output folder is checked before anything is created: one
+        # inside a read-only project is a configuration error, not a folder
+        # to make and then leave empty.
+        projection_paths(manifest, out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
     except (ValueError, OSError) as exc:
         raise WatchConfigError(str(exc)) from exc

@@ -109,6 +109,24 @@ def _load(explicit: Path | None) -> tuple[Path, KeisakuManifest]:
 # ── init and add ────────────────────────────────────────────────────────────
 
 
+def _require_outside_read_only(path: Path) -> None:
+    """Exit before writing `path` when the manifest found by the usual
+    lookup registers a read-only project whose folder holds it. A manifest
+    that cannot be read protects nothing and is reported by the commands
+    that use it."""
+    located = locate_manifest()
+    if located is None or not located.is_file():
+        return
+    try:
+        manifest = load_manifest(located)
+    except ValueError:
+        return
+    try:
+        manifest.require_writable_source(path)
+    except ValueError as exc:
+        _fail(f"{exc} ({located} registers it)")
+
+
 @app.command()
 def init(
     directory: Annotated[
@@ -120,8 +138,12 @@ def init(
         ),
     ] = Path("."),
 ) -> None:
-    """Write a starter keisaku.yaml. Its comments explain each part."""
+    """Write a starter keisaku.yaml. Its comments explain each part.
+
+    Refused inside a project that the manifest keisaku finds now registers
+    as read-only: keisaku never writes into such a folder."""
     path = directory.expanduser().absolute() / MANIFEST_FILENAME
+    _require_outside_read_only(path)
     try:
         new_manifest(path)
     except ManifestEditError as exc:

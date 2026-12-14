@@ -49,16 +49,26 @@ def render(envelope: dict[str, Any]) -> str:
     return json.dumps(envelope, indent=2, ensure_ascii=False) + "\n"
 
 
+def projection_paths(manifest: KeisakuManifest, out_dir: Path) -> list[Path]:
+    """The three files a projection run writes into `out_dir`, in order.
+    Raises ValueError when any lies inside a read-only project: the check
+    every writer of the projections makes before it creates the folder or
+    anything in it."""
+    paths = [out_dir / name for name in (FULL_FILENAME, PUBLIC_FILENAME, STATUS_FILENAME)]
+    for path in paths:
+        manifest.require_writable_source(path)
+    return paths
+
+
 def emit_projections(
     manifest: KeisakuManifest, out_dir: Path, today: date | None = None
 ) -> Emission:
     """Write `full.json`, `public.json`, and `status.json` into `out_dir`,
     creating it when needed. `today` dates the status projection's
     `age_days`; the default is the real date. Raises ValueError, writing
-    nothing, when `out_dir` lies inside a read-only project."""
-    paths = [out_dir / name for name in (FULL_FILENAME, PUBLIC_FILENAME, STATUS_FILENAME)]
-    for path in paths:
-        manifest.require_writable_source(path)
+    nothing and creating no folder, when `out_dir` lies inside a read-only
+    project (`projection_paths`)."""
+    paths = projection_paths(manifest, out_dir)
     full = compose(manifest)
     status = compose_status(manifest)
     envelopes = [full_envelope(full), public_envelope(full), status_envelope(status, today)]
